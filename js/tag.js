@@ -183,7 +183,7 @@ export function createTag(root, { phone, toast }) {
   async function sendFile() {
     const out = phone.actionsFile(); if (!out) return;
     if (navigator.canShare && navigator.canShare({ files: [out.file] })) {
-      toast('Save to Files › Quarry Sync › phone › actions');
+      toast('Tap Drive › Quarry Sync › phone › actions');
       try { await navigator.share({ files: [out.file] }); await phone.markSent(out); toast('Sent: Quarry carries it out on your PC'); }
       catch (err) { if (err.name !== 'AbortError') toast(err.message); }
     } else {

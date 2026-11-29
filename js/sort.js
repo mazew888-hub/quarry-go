@@ -44,13 +44,13 @@ export function createSort(root, { phone, drive, toast }) {
     catch (err) { toast(err.message); }
     stageKey = ''; render();
   };
-  // Send hands the file to the Share sheet: Save to Files › Quarry Sync › phone › actions. (An iPhone
+  // Send hands the file to the Share sheet: the Drive app's own upload (more reliable than Save to Files, which can hang) › Quarry Sync › phone › actions. (An iPhone
   // Shortcut can't do it in one tap: the Google Drive folders are greyed out in Shortcuts' folder picker.)
   const sendFile = () => share();
   async function share() {
     const out = phone.actionsFile(); if (!out) return;
     if (navigator.canShare && navigator.canShare({ files: [out.file] })) {
-      toast('Save to Files › Quarry Sync › phone › actions');
+      toast('Tap Drive › Quarry Sync › phone › actions');
       try { await navigator.share({ files: [out.file] }); await phone.markSent(out); toast('Sent: Quarry carries it out on your PC'); }
       catch (err) { if (err.name !== 'AbortError') toast(err.message); }
     } else {
