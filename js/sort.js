@@ -174,7 +174,10 @@ export function createSort(root, { phone, drive, toast }) {
     const badge = (html, cls) => { card.querySelector('.so-vbadge')?.remove(); if (!html) return;
       const b = document.createElement('div'); b.className = 'so-vbadge ' + cls; b.innerHTML = html;
       b.addEventListener('pointerdown', e => e.stopPropagation()); card.append(b); return b; };
-    const go = () => v.play().then(() => badge(''), () => { const b = badge('▶ Play', 'play'); if (b) b.onclick = () => go(); });
+    // iPhone won't start videos on their own in Low Power Mode (or when it's short of power): then one tap plays
+    // it, on this round key or anywhere on the card
+    const go = () => v.play().then(() => badge(''), () => { const b = badge('<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>', 'play'); if (b) { b.setAttribute('aria-label', 'Play'); b.onclick = () => go(); } });
+    card._play = go;
     v.addEventListener('error', () => badge(`Can't play this video here · <a href="https://x.com/i/status/${encodeURIComponent(post.id)}" target="_blank" rel="noreferrer">Open on X</a>`, 'err'), { once: true });
     go();
   }
@@ -217,7 +220,9 @@ export function createSort(root, { phone, drive, toast }) {
       else if (dx < -THRESHOLD) skip(post, { dx, dy, grabTop });
       else {
         springBack(card, dx, dy, grabTop);
-        if (!moved && (post.media || []).length > 1) { mediaIx = (mediaIx + 1) % post.media.length; render(); }
+        const vid = card.querySelector('video');
+        if (!moved && vid && vid.paused && card._play) card._play();   // a tap plays a video that wouldn't start on its own
+        else if (!moved && (post.media || []).length > 1) { mediaIx = (mediaIx + 1) % post.media.length; render(); }
       }
       render();
     };
