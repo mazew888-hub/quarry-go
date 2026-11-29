@@ -9,7 +9,9 @@ def go(page):
 
 def hold(page, ms=3300, enter=True):
     b = page.locator('#gear').bounding_box(); x, y = b['x'] + b['width'] / 2, b['y'] + b['height'] / 2
-    page.mouse.move(x, y); page.mouse.down(); page.wait_for_timeout(ms); page.mouse.up()
+    page.mouse.move(x, y); page.mouse.down(); page.wait_for_timeout(ms)
+    if ms >= 3000: assert page.locator('#xTitle').count() == 1   # opens with the finger still down
+    page.mouse.up()
     if enter and ms >= 3000:   # the X likes title card: a tap to go in
         page.wait_for_selector('#xTitle'); page.wait_for_timeout(350); page.mouse.click(200, 600)
 

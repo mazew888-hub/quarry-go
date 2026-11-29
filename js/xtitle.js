@@ -23,9 +23,11 @@ export function showTitle(onGo) {
       el.querySelector('#xtStats').textContent = v.queue.length ? `${v.queue.length} to sort${n ? ` · ${n} waiting to send` : ''}` : (n ? `${n} waiting to send` : 'Bring in a file to start'); } catch {}
   }).catch(() => {});
   requestAnimationFrame(() => el.classList.add('show'));
-  let went = false;
+  let went = false, pressed = false;
+  // only a tap that starts on the card counts (the finger that held the logo key lifts over it first)
+  el.addEventListener('pointerdown', () => { pressed = true; });
   el.addEventListener('click', () => {
-    if (went) return; went = true;
+    if (went || !pressed) return; went = true;
     Feel.prime(); Feel.sound('key');                   // the knock (and this tap unlocks sound)
     el.classList.add('going');
     const t0 = performance.now(), from = REL - 0.02, D = LANDS + 0.35 - from;
