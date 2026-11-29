@@ -184,7 +184,11 @@ export function playIntro() {
   if (seen || matchMedia('(prefers-reduced-motion: reduce)').matches) { el.remove(); window.__introDone = Promise.resolve(); return; }
   let finished; window.__introDone = new Promise(r => { finished = r; });
   const cv = el.querySelector('canvas'), dpr = Math.min(3, devicePixelRatio || 1);
-  const size = () => { cv.width = innerWidth * dpr; cv.height = innerHeight * dpr; };
+  // drawn in the canvas's own box, re-measured every frame: on iPhone the screen's height can still change just
+  // after launch, and a canvas sized from the first height gets stretched, so the mark landed a little low and
+  // popped up into the key at the hand-over
+  let box = cv.getBoundingClientRect();
+  const size = () => { box = cv.getBoundingClientRect(); const w = Math.round(box.width * dpr), h = Math.round(box.height * dpr); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } };
   size();
   const c = cv.getContext('2d'); let t0 = null, target;
   const markImg = new Image(); markImg.src = 'icons/mark.png';
@@ -200,8 +204,9 @@ export function playIntro() {
     } else if (target && t < HOLD + FLY) {   // keep aiming at the key's real place until it lands (the page can still settle)
       const r = document.querySelector('#gear img')?.getBoundingClientRect(); if (r && r.width > 4) target = r;
     }
-    c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (t < END) drawIntro(c, innerWidth, innerHeight, t, target || null, markImg); else { c.clearRect(0, 0, innerWidth, innerHeight); document.documentElement.classList.remove('intro-on'); }
+    size(); c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const tg = target && { left: target.left - box.left, top: target.top - box.top, width: target.width, height: target.height };   // in the canvas's own coordinates
+    if (t < END) drawIntro(c, box.width, box.height, t, tg || null, markImg); else { c.clearRect(0, 0, box.width, box.height); document.documentElement.classList.remove('intro-on'); }
     const page = document.querySelector('#reviews.show'), wv = pageWarp(t, target);
     if (page && wv !== null) { page.style.transformOrigin = `${target.left + target.width / 2}px ${target.top + target.height / 2}px`; page.style.transform = wv; }
     if (t < END + 0.35) requestAnimationFrame(tick); else { if (page) page.style.transform = ''; done(); }

@@ -12,12 +12,13 @@ export function showTitle(onGo) {
     <div class="xt-text"><h1>X likes</h1><p id="xtStats">&nbsp;</p></div><div class="xt-hint">TAP ANYWHERE TO START</div>`;
   document.body.append(el);
   const cv = el.querySelector('canvas'), c = cv.getContext('2d'), dpr = Math.min(3, devicePixelRatio || 1);
-  const size = () => { cv.width = innerWidth * dpr; cv.height = innerHeight * dpr; c.setTransform(dpr, 0, 0, dpr, 0, 0); };
+  let box = { width: innerWidth, height: innerHeight };   // the canvas's own box (iPhone's height can change after launch)
+  const size = () => { box = cv.getBoundingClientRect(); const w = Math.round(box.width * dpr), h = Math.round(box.height * dpr); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } c.setTransform(dpr, 0, 0, dpr, 0, 0); };
   size();
-  const place = () => { const w = innerWidth, h = innerHeight, s = Math.min(w, h) * 0.085; return { s, ox: w / 2 - s * 0.3, oy: h * 0.36, stay: true }; };
-  const draw = t => drawIntro(c, innerWidth, innerHeight, t, null, null, place());
+  const place = () => { const w = box.width, h = box.height, s = Math.min(w, h) * 0.085; return { s, ox: w / 2 - s * 0.3, oy: h * 0.36, stay: true }; };
+  const draw = t => { size(); drawIntro(c, box.width, box.height, t, null, null, place()); };
   draw(SPIN + 0.05);                                   // whole, at rest
-  const txt = el.querySelector('.xt-text'); txt.style.top = (innerHeight * 0.36 + place().s * 2.9) + 'px';
+  const txt = el.querySelector('.xt-text'); txt.style.top = (box.height * 0.36 + place().s * 2.9) + 'px';
   phone.init().then(() => {
     try { const v = phone.current(), n = phone.unsentCount ? phone.unsentCount() : 0;
       el.querySelector('#xtStats').textContent = v.queue.length ? `${v.queue.length} to sort${n ? ` · ${n} waiting to send` : ''}` : (n ? `${n} waiting to send` : 'Bring in a file to start'); } catch {}
@@ -36,7 +37,7 @@ export function showTitle(onGo) {
       const t = from + (now - t0) / 1000; draw(Math.min(t, from + D));
       if (!started && t >= LANDS - 0.02) {             // the corner lands: open X likes from the block
         started = true; Feel.sound('open');
-        const [x, y] = markMiddle(innerWidth, innerHeight, place());
+        const [x, y] = markMiddle(box.width, box.height, place());
         Promise.resolve(onGo(x, y)).then(() => el.remove());
       }
       if (t < from + D && el.isConnected) requestAnimationFrame(step);
