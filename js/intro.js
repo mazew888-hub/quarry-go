@@ -95,8 +95,9 @@ const MARK_BOX = (() => { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
 
 // Where the mark sits inside icons/mark.png (fractions of the image): its width, and its middle
 const PNG_W = 0.911, PNG_CX = 0.45, PNG_CY = 0.494;   // measured against the picture itself
-export function drawIntro(c, w, h, t, target = null, markImg = null) {
+export function drawIntro(c, w, h, t, target = null, markImg = null, place = null) {
   let s = Math.min(w, h) * 0.085, ox = w / 2 - s * 0.6, oy = h * 0.47;
+  if (place) { s = place.s ?? s; ox = place.ox ?? w / 2 - s * 0.6; oy = place.oy ?? oy; }   // drawn elsewhere (the X likes title card)
   // the hand-off: the mark shrinks and flies into the Quarry logo key; when it hits, the page ripples
   // out from that corner: the dark opens in a widening soft circle while the page itself warps and settles (pageWarp)
   const go = target ? t - HOLD : -1;
@@ -171,7 +172,7 @@ export function drawIntro(c, w, h, t, target = null, markImg = null) {
   // once it's loose the corner is drawn on its own, over the block, so the two never fight over who's in front
   if (t < REL) { objects.push({ cubes: [[0, 0, 0]], tf: small, bias: 0.01 }); drawScene(c, ox, oy, s, objects); }
   else { drawScene(c, ox, oy, s, [objects[0]]); drawScene(c, ox, oy, s, [...objects.slice(1), { cubes: [[0, 0, 0]], tf: small }]); }
-  const f = target ? 0 : clamp((t - HOLD) / (END - HOLD));   // no key to fly to: just fade
+  const f = target || (place && place.stay) ? 0 : clamp((t - HOLD) / (END - HOLD));   // no key to fly to: just fade
   if (f > 0) { c.save(); c.globalCompositeOperation = 'destination-out'; c.globalAlpha = E.sine(f); c.fillRect(0, 0, w, h); c.restore(); }
 }
 
@@ -249,4 +250,10 @@ export function drawLoaderMark(c, size, t, variant = 'A', cycle = 2) {
     drawScene(c, ox, oy - s * 0.1, s, [{ cubes: BLOCK, tf: p => rz(p, ...C) },
       { cubes: [[0, 0, 0]], tf: p => { const q = rz([p[0] + LOGO[0], p[1] + LOGO[1], p[2] + LOGO[2]], ...C); return [q[0], q[1], q[2] + hop]; }, bias: 0.25 }]);
   }
+}
+
+// Where the block's middle is drawn for a given placement (for starting a ripple from it)
+export function markMiddle(w, h, place = {}) {
+  const s = place.s ?? Math.min(w, h) * 0.085, ox = place.ox ?? w / 2 - s * 0.6, oy = place.oy ?? h * 0.47;
+  return [ox + (1 - 1) * C30 * s, oy + (1 + 1) * 0.5 * s - 1 * s];
 }

@@ -727,3 +727,15 @@ body:has(#tabbar.show) #reviews .dock{bottom:calc(env(safe-area-inset-bottom) + 
 .tg-nopic{position:absolute;inset:0;display:grid;place-items:center;color:var(--faint);font-size:13px;text-align:center;padding:0 30px}
 #gear{transition:transform .25s cubic-bezier(.3,1.6,.5,1),box-shadow .25s}
 #gear.charged{transform:scale(1.14);box-shadow:0 0 0 2px rgba(255,138,155,.8),0 0 22px rgba(255,77,103,.55)}
+/* X likes title card */
+#xTitle{position:fixed;inset:0;z-index:40;background:#1E2024;opacity:0;transition:opacity .3s;cursor:pointer;-webkit-tap-highlight-color:transparent}
+#xTitle.show{opacity:1}
+#xTitle canvas{position:absolute;inset:0;width:100%;height:100%}
+#xTitle .xt-glow{position:absolute;left:50%;top:36%;width:440px;height:440px;margin:-220px 0 0 -220px;border-radius:50%;background:radial-gradient(circle,rgba(62,64,70,1),rgba(30,32,36,0) 62%);mix-blend-mode:lighten;pointer-events:none}
+#xTitle .xt-text{position:absolute;left:0;right:0;text-align:center;transition:opacity .25s}
+#xTitle h1{margin:0 0 10px;font:500 40px/1 "Rubik",system-ui;color:var(--ink)}
+#xTitle p{margin:0;color:var(--mut);font-size:14px}
+#xTitle .xt-hint{position:absolute;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 70px);text-align:center;color:var(--faint);font:600 13px "Rubik";letter-spacing:3px;animation:xtPulse 2.2s ease-in-out infinite;transition:opacity .2s}
+@keyframes xtPulse{50%{opacity:.45}}
+#xTitle.going .xt-text,#xTitle.going .xt-hint{opacity:0;animation:none}
+body.xt-reveal #sort,body.xt-reveal #tabbar{z-index:45}

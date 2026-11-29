@@ -1,6 +1,7 @@
 // Quarry Go: boot, routing (#/ is Reviews, #/r/<id> is the player), saving and settings.
 import * as Feel from './feel.js';
 import * as DL from './devlab.js';
+import { showTitle } from './xtitle.js';
 import { loadFrames, CANT_OPEN } from './frames.js';
 import { openPlayer, log, status } from './player.js';
 import { renderHistory, renderDay } from './reviews.js';
@@ -21,7 +22,7 @@ import { mirrorCorners } from './loader.js';
 import { videoTiming } from './demux.js';
 import { createLibrary } from './library.js';
 
-export const VERSION = '0.9.70';
+export const VERSION = '0.9.71';
 const $ = id => document.getElementById(id);
 const local = ['localhost', '127.0.0.1'].includes(location.hostname);
 
@@ -402,14 +403,16 @@ function opening(on) {
 const extraTabs = () => { try { return DL.isUnlocked() && localStorage.getItem('qg_extra_tabs') === '1'; } catch { return false; } };
 // Dev lab: opened by holding the Quarry logo key, behind Face ID (js/devlab.js).
 function openDevLab() {
-  DL.unlock(); Feel.tap(true); Feel.sound('open');
+  DL.unlock(); Feel.tap(true);
   try { localStorage.setItem('qg_extra_tabs', '1'); } catch {}
-  // the new tabs ripple in from the logo key, the way the app opens: Reviews stays underneath while
-  // X likes opens out over it in a widening circle, warping a little and settling
-  const g = $('gear').getBoundingClientRect(), x = g.left + g.width / 2, y = g.top + g.height / 2;
-  $('reviews').classList.add('stay');
-  if (location.hash === '#/sort') route(); else location.hash = '#/sort';
-  requestAnimationFrame(() => rippleIn([$('sort'), $('tabbar')], x, y).then(() => $('reviews').classList.remove('stay')));
+  // a title card first: its tap is what lets iPhone play X likes' sounds (a hold or a swipe doesn't count).
+  // Tapping breaks the block like the start screen, and X likes opens out from it over Reviews, warping and settling.
+  showTitle((x, y) => {
+    $('reviews').classList.add('stay'); document.body.classList.add('xt-reveal');
+    if (location.hash === '#/sort') route(); else location.hash = '#/sort';
+    return new Promise(res => requestAnimationFrame(() => rippleIn([$('sort'), $('tabbar')], x, y).then(() => {
+      $('reviews').classList.remove('stay'); document.body.classList.remove('xt-reveal'); res(); })));
+  });
 }
 // A page opening out from a point (x, y on screen): a soft-edged circle that widens, while the page swells
 // from that point, tips back a little and springs flat. The same feel as the start screen's reveal.
