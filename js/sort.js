@@ -70,7 +70,7 @@ export function createSort(root, { phone, drive, toast }) {
     const still = one.type === 'photo' ? one.url : one.poster;
     const bg = still ? `<div class="so-bg" style="background-image:url('${esc(still)}')"></div>` : '';
     if (one.type === 'photo') return `${bg}<img class="so-media" alt="" src="${esc(one.url)}">${dots}`;
-    return `${bg}<video class="so-media" src="${esc(one.url)}" ${one.poster ? `poster="${esc(one.poster)}"` : ''} muted loop playsinline autoplay preload="auto"></video>${dots}`;
+    return `${bg}<video class="so-media" src="${esc(one.url_phone || one.url)}" ${one.poster ? `poster="${esc(one.poster)}"` : ''} muted loop playsinline autoplay preload="auto"></video>${dots}`;
   }
   // the name and words sit on the bottom of the card, over a shade
   function who(post) {
@@ -137,7 +137,33 @@ export function createSort(root, { phone, drive, toast }) {
     top.querySelector('.so-onx').addEventListener('click', () => { Feel.tap(); Feel.sound('mouse'); });
     wire(top, post);
     startVideo($('soCard'), post);
-    const uv = stage.querySelector('.so-card.under video'); if (uv) { uv.muted = true; uv.playsInline = true; uv.play().catch(() => {}); }
+    // the next post's video: use the hidden player that's been loading it, so nothing downloads twice
+    let uv = stage.querySelector('.so-card.under video');
+    const w = uv && warm.get(uv.getAttribute('src'));
+    if (w && w.tagName === 'VIDEO') {
+      warm.delete(uv.getAttribute('src')); w.className = 'so-media'; w.style.cssText = ''; w.loop = true; w.autoplay = true;
+      if (uv.poster) w.poster = uv.poster; w.removeAttribute('aria-hidden'); uv.replaceWith(w); uv = w;
+    }
+    if (uv) { uv.muted = true; uv.playsInline = true; uv.play().catch(() => {}); }
+    lookAhead(q.slice(2, 2 + AHEAD));
+  }
+  // Look-ahead: the posts after the next one start downloading now, so they're already there when they
+  // come up (pictures into the browser's cache; videos into hidden players that hold what they've loaded)
+  const AHEAD = 3, warm = new Map();   // url → hidden <video> or Image
+  function lookAhead(posts) {
+    const want = new Set();
+    const src = m => m.type === 'photo' ? m.url : (m.url_phone || m.url);   // a smaller copy for the phone, when Quarry sends one
+    for (const p of posts) { const m = (p.media || [])[0]; if (m && m.url) want.add(src(m)), m.poster && want.add(m.poster); }
+    for (const [u, el] of warm) if (!want.has(u)) { if (el.tagName === 'VIDEO') { el.removeAttribute('src'); el.load(); el.remove(); } warm.delete(u); }
+    for (const p of posts) {
+      const m = (p.media || [])[0]; if (!m || !m.url) continue;
+      for (const u of [m.poster, m.type === 'photo' ? m.url : null].filter(Boolean)) if (!warm.has(u)) { const i = new Image(); i.decoding = 'async'; i.src = u; warm.set(u, i); }
+      if (m.type !== 'photo' && !warm.has(src(m))) {
+        const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = src(m);
+        v.style.cssText = 'position:fixed;width:2px;height:2px;left:-10px;top:0;opacity:0;pointer-events:none';
+        v.setAttribute('aria-hidden', 'true'); document.body.append(v); v.load(); warm.set(src(m), v);
+      }
+    }
   }
 
   // iOS only autoplays a video that is muted as a property and started from script; a picture that
