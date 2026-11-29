@@ -63,7 +63,7 @@ export function createTag(root, { phone, toast }) {
     }
     if (!list.length) {
       shownKey = null; msgOnly(true);
-      $('tgDeck').innerHTML = `<div class="so-msg"><h2>All tagged</h2><p>${unsent ? `Send your ${unsent} changes to Quarry: save the file in Quarry Sync › phone › actions.` : 'Nothing in your library is waiting for tags.'}</p>${unsent ? `<button class="btn pri" id="tgMsgBtn">Send ${unsent}</button>` : ''}</div>`;
+      $('tgDeck').innerHTML = `<div class="so-msg"><h2>All tagged</h2><p>${unsent ? `Send your ${unsent} changes to Quarry: tap Send, then Drive › Quarry Sync › phone › actions.` : 'Nothing in your library is waiting for tags.'}</p>${unsent ? `<button class="btn pri" id="tgMsgBtn">Send ${unsent}</button>` : ''}</div>`;
       if (unsent) $('tgMsgBtn').onclick = sendFile; return;
     }
     msgOnly(false);
