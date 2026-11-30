@@ -326,7 +326,7 @@ export function openPlayer(root, { media, review = null, name = 'clip', onChange
   function closeSheets() { for (const v of document.querySelectorAll('.veil')) v.style.display = 'none'; poke(); }
   for (const v of document.querySelectorAll('.veil')) on(v, 'click', e => { if (e.target === v) closeSheets(); });
   $('more').onclick = () => { stop(); renderNotes(); updateRetimeUi(); $('reset').hidden = Math.abs(zoom - 1) < .01 && !panX && !panY; openSheet('moreVeil'); };
-  $('expKey').onclick = () => { stop(); updateRetimeUi(); $('copyFrameSub').textContent = `Frame ${pos + 1}, with its number`; openSheet('expVeil'); };
+  $('expKey').onclick = () => { stop(); updateRetimeUi(); $('copyFrameSub').textContent = `Frame ${pos + 1} with its number, ready to paste`; openSheet('expVeil'); };
   // a single frame as a picture: the frame on screen with its drawings, its number in the bottom-right corner
   const frameShot = () => {
     const oc = document.createElement('canvas').getContext('2d'); oc.canvas.width = W; oc.canvas.height = H;
@@ -348,11 +348,7 @@ export function openPlayer(root, { media, review = null, name = 'clip', onChange
               e => { log('copy: ' + e.message); blob.then(b => deliver(new File([b], shotName(), { type: 'image/png' }), { cap: 'Frame ready', btn: 'Share frame' })); });
     } catch (e) { log('copy: ' + e.message); blob.then(b => deliver(new File([b], shotName(), { type: 'image/png' }), { cap: 'Frame ready', btn: 'Share frame' })); }
   };
-  $('shareFrame').onclick = async () => {
-    closeSheets(); const file = new File([await frameShot()], shotName(), { type: 'image/png' });
-    if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== 'AbortError') deliver(file, { cap: 'Frame ready', btn: 'Share frame' }); } }
-    else deliver(file, { cap: 'Frame ready', btn: 'Share frame' });
-  };
+
   $('back').onclick = () => { stop(); onBack(); };
   $('reset').onclick = () => { zoom = 1; panX = panY = 0; draw(); closeSheets(); };
   // this video's whole feedback set (notes video, notes file, Maya image plane, Maya time warp), as from its day

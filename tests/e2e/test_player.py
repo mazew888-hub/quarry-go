@@ -691,12 +691,14 @@ def test_note_numbers_match_in_retimed_view(page):
     page.click('#allNotes')
     assert page.locator('#pList .pli .f').first.inner_text() == shown
 
-def test_export_key_shares_a_frame_with_its_number(page, tmp_path):
-    # the Export key in the top bar: feedback first; a single frame with its number in the corner is there too
-    open_clip(page); loaded(page); step(page, 4)
+def test_export_key_copies_a_frame_with_its_number(page):
+    # the Export key in the top bar: feedback first; Copy frame puts the frame, numbered, on the clipboard
+    page.context.grant_permissions(['clipboard-read', 'clipboard-write'])
+    open_clip(page); loaded(page)
     page.click('#expKey'); page.wait_for_selector('#expVeil', state='visible')
-    assert 'frame 5' in page.inner_text('#copyFrameSub').lower()
-    with page.expect_download(timeout=15000) as d: page.click('#shareFrame')
-    p = tmp_path / 'f.png'; d.value.save_as(p)
-    from PIL import Image
-    im = Image.open(p); assert im.size == (640, 360) and d.value.suggested_filename.endswith('frame 5.png')
+    assert 'frame 1' in page.inner_text('#copyFrameSub').lower() and page.locator('#shareFrame').count() == 0
+    page.click('#copyFrame')
+    page.wait_for_function("document.body.innerText.includes('Frame 1 copied')", timeout=8000)
+    size = page.evaluate("""async () => { const [it] = await navigator.clipboard.read(); const b = await it.getType('image/png');
+        const im = await createImageBitmap(b); return [im.width, im.height]; }""")
+    assert size == [640, 360]

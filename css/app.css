@@ -753,3 +753,4 @@ body.xt-reveal #sort,body.xt-reveal #tabbar{z-index:45}
 #expVeil #exportAll{width:100%;height:64px;border-radius:18px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
 #expVeil #exportAll .big{font-size:17px}#expVeil #exportAll .sub{color:rgba(255,255,255,.85);font-size:12px}
 #expVeil .expGrid:has(#exportBoth[style*="none"]) #export{grid-column:1/-1}
+#expVeil #copyFrame{grid-column:1/-1}
