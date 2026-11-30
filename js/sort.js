@@ -140,22 +140,33 @@ export function createSort(root, { phone, drive, toast }) {
     top.querySelector('.so-onx').addEventListener('click', () => { Feel.tap(); Feel.sound('mouse'); });
     wire(top, post);
     startVideo($('soCard'), post);
-    const uv = stage.querySelector('.so-card.under video');
+    // the next post's video: use the hidden player that's been loading it, so nothing downloads twice
+    let uv = stage.querySelector('.so-card.under video');
+    const w = uv && warm.get(uv.getAttribute('src'));
+    if (w && w.tagName === 'VIDEO') {
+      warm.delete(uv.getAttribute('src')); w.className = 'so-media'; w.style.cssText = ''; w.loop = true; w.autoplay = true;
+      if (uv.poster) w.poster = uv.poster; w.removeAttribute('aria-hidden'); uv.replaceWith(w); uv = w;
+    }
     if (uv) { uv.muted = true; uv.playsInline = true; uv.play().catch(() => {}); }
     lookAhead(q.slice(2, 2 + AHEAD));
   }
-  // Look-ahead: the pictures (and video stills) of the posts after the next one load now. Videos aren't loaded
-  // ahead in hidden players any more: iPhone only keeps a few videos going at once, and the extra players made
-  // videos on the cards fail to load ("Can't play this video here").
+  // Look-ahead: the 2 posts after the next one start downloading now, so they're already there when they come
+  // up (pictures into the browser's cache; videos into hidden players handed to the card when it comes up).
+  // Kept to 2: with the post on screen and the next one, that's at most four videos loaded at once.
   const AHEAD = 2, warm = new Map();   // url → hidden <video> or Image
   function lookAhead(posts) {
     const want = new Set();
     const src = m => m.type === 'photo' ? m.url : (m.url_phone || m.url);   // a smaller copy for the phone, when Quarry sends one
     for (const p of posts) { const m = (p.media || [])[0]; if (m && m.url) want.add(src(m)), m.poster && want.add(m.poster); }
-    for (const u of [...warm.keys()]) if (!want.has(u)) warm.delete(u);
+    for (const [u, el] of warm) if (!want.has(u)) { if (el.tagName === 'VIDEO') { el.removeAttribute('src'); el.load(); el.remove(); } warm.delete(u); }
     for (const p of posts) {
       const m = (p.media || [])[0]; if (!m || !m.url) continue;
       for (const u of [m.poster, m.type === 'photo' ? m.url : null].filter(Boolean)) if (!warm.has(u)) { const i = new Image(); i.decoding = 'async'; i.src = u; warm.set(u, i); }
+      if (m.type !== 'photo' && !warm.has(src(m))) {
+        const v = document.createElement('video'); v.muted = true; v.defaultMuted = true; v.playsInline = true; v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); v.preload = 'auto'; v.src = src(m);
+        v.style.cssText = 'position:fixed;width:2px;height:2px;left:-10px;top:0;opacity:0;pointer-events:none';
+        v.setAttribute('aria-hidden', 'true'); document.body.append(v); v.load(); warm.set(src(m), v);
+      }
     }
   }
 
