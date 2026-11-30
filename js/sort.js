@@ -149,7 +149,7 @@ export function createSort(root, { phone, drive, toast }) {
   }
   // Look-ahead: the posts after the next one start downloading now, so they're already there when they
   // come up (pictures into the browser's cache; videos into hidden players that hold what they've loaded)
-  const AHEAD = 3, warm = new Map();   // url → hidden <video> or Image
+  const AHEAD = 2, warm = new Map();   // url → hidden <video> or Image
   function lookAhead(posts) {
     const want = new Set();
     const src = m => m.type === 'photo' ? m.url : (m.url_phone || m.url);   // a smaller copy for the phone, when Quarry sends one
@@ -159,7 +159,7 @@ export function createSort(root, { phone, drive, toast }) {
       const m = (p.media || [])[0]; if (!m || !m.url) continue;
       for (const u of [m.poster, m.type === 'photo' ? m.url : null].filter(Boolean)) if (!warm.has(u)) { const i = new Image(); i.decoding = 'async'; i.src = u; warm.set(u, i); }
       if (m.type !== 'photo' && !warm.has(src(m))) {
-        const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = src(m);
+        const v = document.createElement('video'); v.muted = true; v.defaultMuted = true; v.playsInline = true; v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); v.preload = 'auto'; v.src = src(m);
         v.style.cssText = 'position:fixed;width:2px;height:2px;left:-10px;top:0;opacity:0;pointer-events:none';
         v.setAttribute('aria-hidden', 'true'); document.body.append(v); v.load(); warm.set(src(m), v);
       }
@@ -176,8 +176,17 @@ export function createSort(root, { phone, drive, toast }) {
       b.addEventListener('pointerdown', e => e.stopPropagation()); card.append(b); return b; };
     // iPhone won't start videos on their own in Low Power Mode (or when it's short of power): then one tap plays
     // it, on this round key or anywhere on the card
-    const go = () => v.play().then(() => badge(''), () => { const b = badge('<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>', 'play'); if (b) { b.setAttribute('aria-label', 'Play'); b.onclick = () => go(); } });
-    card._play = go;
+    // Only a real "not allowed" shows the key: a play that's merely interrupted (the video was moved onto the
+    // card, or is still loading) just tries again, which before showed the key even with autoplay allowed.
+    let tries = 0;
+    const key = () => { const b = badge('<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>', 'play'); if (b) { b.setAttribute('aria-label', 'Play'); b.onclick = () => { tries = 0; go(); }; } };
+    const go = () => v.play().then(() => badge(''), e => {
+      if (!card.isConnected) return;
+      if (e && e.name === 'NotAllowedError' || ++tries > 4) return key();
+      if (v.readyState >= 3) setTimeout(go, 150); else v.addEventListener('canplay', go, { once: true });
+    });
+    v.addEventListener('playing', () => badge(''));
+    card._play = () => { tries = 0; go(); };
     v.addEventListener('error', () => badge(`Can't play this video here · <a href="https://x.com/i/status/${encodeURIComponent(post.id)}" target="_blank" rel="noreferrer">Open on X</a>`, 'err'), { once: true });
     go();
   }
