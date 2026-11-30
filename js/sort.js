@@ -187,7 +187,14 @@ export function createSort(root, { phone, drive, toast }) {
     });
     v.addEventListener('playing', () => badge(''));
     card._play = () => { tries = 0; go(); };
-    v.addEventListener('error', () => badge(`Can't play this video here · <a href="https://x.com/i/status/${encodeURIComponent(post.id)}" target="_blank" rel="noreferrer">Open on X</a>`, 'err'), { once: true });
+    // can't load: first fall back from the phone-sized copy to the full one, then say so
+    const one = (post.media || [])[Math.min(mediaIx, (post.media || []).length - 1)] || {};
+    const onErr = () => {
+      if (one.url && v.currentSrc !== one.url && v.getAttribute('src') !== one.url) { v.src = one.url; tries = 0; go(); return; }
+      v.removeEventListener('error', onErr);
+      badge(`Can't play this video here · <a href="https://x.com/i/status/${encodeURIComponent(post.id)}" target="_blank" rel="noreferrer">Open on X</a>`, 'err');
+    };
+    v.addEventListener('error', onErr);
     go();
   }
 
