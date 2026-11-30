@@ -725,7 +725,8 @@ body:has(#tabbar.show) #reviews .dock{bottom:calc(env(safe-area-inset-bottom) + 
 #reviews.stay{display:block}   /* stays underneath while the new tabs ripple in over it */
 
 .tg-nopic{position:absolute;inset:0;display:grid;place-items:center;color:var(--faint);font-size:13px;text-align:center;padding:0 30px}
-#gear{transition:transform .25s cubic-bezier(.3,1.6,.5,1),box-shadow .25s}
+#gear{transition:transform .25s cubic-bezier(.3,1.6,.5,1),box-shadow .25s;touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+#gear img{pointer-events:none;-webkit-user-drag:none}
 /* X likes title card */
 #xTitle{position:fixed;inset:0;z-index:40;background:#1E2024;opacity:0;transition:opacity .3s;cursor:pointer;-webkit-tap-highlight-color:transparent}
 #xTitle.show{opacity:1}
