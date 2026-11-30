@@ -746,3 +746,10 @@ body.xt-reveal #sort,body.xt-reveal #tabbar{z-index:45}
   #player.phone #tray{padding-left:8px;padding-right:8px;gap:2px}
   #player.phone #tray .rk,#player.phone #tray .slot .rk{width:auto;flex:0 1 40px;min-width:30px;height:auto;aspect-ratio:1}
 }
+/* Export sheet (key in the review's top bar) */
+#expVeil .expGrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+#expVeil .expGrid .btn{height:58px;border-radius:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0 8px}
+#expVeil .big{font:600 15px "Rubik",system-ui;text-transform:none;letter-spacing:0}#expVeil .sub{font-size:11px;color:var(--mut);text-transform:none;letter-spacing:0;font-weight:400}
+#expVeil #exportAll{width:100%;height:64px;border-radius:18px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+#expVeil #exportAll .big{font-size:17px}#expVeil #exportAll .sub{color:rgba(255,255,255,.85);font-size:12px}
+#expVeil .expGrid:has(#exportBoth[style*="none"]) #export{grid-column:1/-1}

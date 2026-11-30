@@ -43,6 +43,7 @@
     <button class="btn mk" id="annBtn" aria-label="Draw"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 7l3 3"/></svg><span>Draw</span></button>
     <button class="btn mk" id="noteMode" aria-label="Notes"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg><span>Note</span></button>
     <button class="btn mk" id="secBtn" aria-label="Retime"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Retime</span></button>
+    <button class="btn mk" id="expKey" aria-label="Export"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4"/><path d="M7 9l5-5 5 5"/><path d="M5 14v5h14v-5"/></svg><span>Export</span></button>
   </div>
   <!-- Draw: the tools open out beside the Draw key -->
   <div class="fcard" id="tray" hidden>
@@ -137,12 +138,23 @@
   <div class="row"><span class="dict"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4"/></svg>Tap the mic on the keyboard and talk</span><span class="sp"></span><button class="btn" id="noteNo">Cancel</button><button class="btn pri" id="noteOk">Add note</button></div>
 </div></div>
 
+<div class="veil" id="expVeil"><div class="sheet grain">
+  <!-- Export, from the key in the top bar: feedback first; a single frame is there too, but not the main thing -->
+  <div class="cap">Export</div>
+  <button class="btn pri" id="exportAll"><span class="big">Export feedback</span><span class="sub">Notes video and Maya files</span></button>
+  <div class="expGrid">
+    <button class="btn" id="export"><span class="big">Notes video</span><span class="sub">Drawings and notes</span></button>
+    <button class="btn" id="exportBoth" style="display:none"><span class="big">Side by side</span><span class="sub">Before and after</span></button>
+  </div>
+  <div class="expGrid">
+    <button class="btn" id="copyFrame"><span class="big">Copy this frame</span><span class="sub" id="copyFrameSub">With its frame number</span></button>
+    <button class="btn" id="shareFrame"><span class="big">Share this frame</span><span class="sub">As a picture</span></button>
+  </div>
+</div></div>
+
 <div class="veil" id="moreVeil"><div class="sheet grain">
   <!-- exports first, then the notes; the load log is kept for tests and the Pencil test, out of sight -->
-  <button class="btn pri" id="exportAll"><span class="big">Export feedback</span><span class="sub">Notes video and Maya files</span></button>
   <div class="moreRow">
-    <button class="btn" id="export">Export video</button>
-    <button class="btn" id="exportBoth" style="display:none">Side by side</button>
     <button class="btn" id="reset">Reset zoom</button>
     <button class="btn" id="clearRange" style="display:none">Clear loop</button>
   </div>

@@ -3,7 +3,7 @@
 // and every edit goes back out through onChange with just the fields that changed.
 import { posAtOrAfter, posAtOrBefore } from './retime.js';
 import * as TW from './warp.js';
-import { exportVideo } from './export.js';
+import { exportVideo, deliver } from './export.js';
 import { renderer, roundRect } from './render.js';
 export { roundRect };
 import { ink, widthFor, SMOOTH_DEFAULT } from './stroke.js';
@@ -326,6 +326,33 @@ export function openPlayer(root, { media, review = null, name = 'clip', onChange
   function closeSheets() { for (const v of document.querySelectorAll('.veil')) v.style.display = 'none'; poke(); }
   for (const v of document.querySelectorAll('.veil')) on(v, 'click', e => { if (e.target === v) closeSheets(); });
   $('more').onclick = () => { stop(); renderNotes(); updateRetimeUi(); $('reset').hidden = Math.abs(zoom - 1) < .01 && !panX && !panY; openSheet('moreVeil'); };
+  $('expKey').onclick = () => { stop(); updateRetimeUi(); $('copyFrameSub').textContent = `Frame ${pos + 1}, with its number`; openSheet('expVeil'); };
+  // a single frame as a picture: the frame on screen with its drawings, its number in the bottom-right corner
+  const frameShot = () => {
+    const oc = document.createElement('canvas').getContext('2d'); oc.canvas.width = W; oc.canvas.height = H;
+    exportCompose(oc, cur, false);
+    const t = String(pos + 1), fs = Math.max(18, Math.round(W / 24)), pad = fs * 0.55;
+    oc.font = `700 ${fs}px Rubik,system-ui,sans-serif`; const tw = oc.measureText(t).width;
+    const bw = tw + pad * 2, bh = fs * 1.6, x = W - bw - fs * 0.6, y = H - bh - fs * 0.6;
+    oc.fillStyle = 'rgba(16,17,20,.72)'; oc.beginPath(); oc.roundRect ? oc.roundRect(x, y, bw, bh, bh / 2) : oc.rect(x, y, bw, bh); oc.fill();
+    oc.fillStyle = '#fff'; oc.textBaseline = 'middle'; oc.textAlign = 'center'; oc.fillText(t, x + bw / 2, y + bh / 2 + 1);
+    return new Promise(res => oc.canvas.toBlob(res, 'image/png'));
+  };
+  const shotName = () => `${name} - frame ${pos + 1}.png`;
+  $('copyFrame').onclick = () => {
+    closeSheets(); const n = pos + 1, blob = frameShot();
+    try {
+      // the picture is handed over as a promise, inside the tap: iPhone only allows the clipboard then
+      navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+        .then(() => { status(`Frame ${n} copied`, 0); setTimeout(() => status(''), 1600); },
+              e => { log('copy: ' + e.message); blob.then(b => deliver(new File([b], shotName(), { type: 'image/png' }), { cap: 'Frame ready', btn: 'Share frame' })); });
+    } catch (e) { log('copy: ' + e.message); blob.then(b => deliver(new File([b], shotName(), { type: 'image/png' }), { cap: 'Frame ready', btn: 'Share frame' })); }
+  };
+  $('shareFrame').onclick = async () => {
+    closeSheets(); const file = new File([await frameShot()], shotName(), { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== 'AbortError') deliver(file, { cap: 'Frame ready', btn: 'Share frame' }); } }
+    else deliver(file, { cap: 'Frame ready', btn: 'Share frame' });
+  };
   $('back').onclick = () => { stop(); onBack(); };
   $('reset').onclick = () => { zoom = 1; panX = panY = 0; draw(); closeSheets(); };
   // this video's whole feedback set (notes video, notes file, Maya image plane, Maya time warp), as from its day
@@ -708,7 +735,7 @@ export function openPlayer(root, { media, review = null, name = 'clip', onChange
     const w = warped(), vb = $('viewBtn'); vb.style.display = w ? '' : 'none';
     vb.textContent = retimed ? 'Retimed' : 'Original'; vb.classList.toggle('on', retimed);
     $('exportBoth').style.display = w ? '' : 'none';
-    $('export').textContent = w ? 'Retimed video' : 'Notes video';
+    $('export').querySelector('.big').textContent = w ? 'Retimed video' : 'Notes video';
   }
   let selKey = -1, wView = null;           // the selected key; the curve's view (null = the whole curve)
   function setWarpMode(open) {

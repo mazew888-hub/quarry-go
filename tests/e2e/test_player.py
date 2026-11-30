@@ -108,14 +108,14 @@ def test_retime_sections(page):
 
 def test_exports(page, tmp_path):
     open_clip(page); loaded(page)
-    page.click('#more')
+    page.click('#expKey')
     with page.expect_download(timeout=30000) as d: page.click('#export')
     p = tmp_path / 'notes.mp4'; d.value.save_as(p); assert probe(p)[1] == 72
     make_sections(page)
-    page.click('#more')
+    page.click('#expKey')
     with page.expect_download(timeout=30000) as d: page.click('#export')
     p = tmp_path / 'ret.mp4'; d.value.save_as(p); assert probe(p) == (640, 73)
-    page.click('#more')
+    page.click('#expKey')
     with page.expect_download(timeout=30000) as d: page.click('#exportBoth')
     p = tmp_path / 'both.mp4'; d.value.save_as(p); assert probe(p) == (1288, 73)
 
@@ -159,7 +159,7 @@ def test_export_shares_from_a_fresh_tap(page):
         navigator.share = async d => { window.shared = d.files[0].name; };
     ''')
     open_clip(page); loaded(page)
-    page.click('#more'); page.click('#export')
+    page.click('#expKey'); page.click('#export')
     page.wait_for_selector('#shareVeil', state='visible', timeout=20000)
     assert page.evaluate('window.shared') is None      # nothing shared until the tap
     page.click('#shareBtn')
@@ -498,7 +498,7 @@ def test_leaving_the_player_stops_an_export(page):
     from test_app import home, new_review, in_player, back
     page.add_init_script("window.__slowExport = 40")   # ms per frame, so the export is still going when we leave
     home(page); new_review(page); in_player(page)
-    page.click('#more'); page.click('#export')
+    page.click('#expKey'); page.click('#export')
     page.wait_for_function("document.getElementById('stxt').textContent.startsWith('Exporting')", timeout=10000)
     back(page)
     page.wait_for_timeout(4500)                      # longer than the whole export would take
@@ -690,3 +690,13 @@ def test_note_numbers_match_in_retimed_view(page):
     shown = page.inner_text('#noteBtnTxt').split(' at ')[1]
     page.click('#allNotes')
     assert page.locator('#pList .pli .f').first.inner_text() == shown
+
+def test_export_key_shares_a_frame_with_its_number(page, tmp_path):
+    # the Export key in the top bar: feedback first; a single frame with its number in the corner is there too
+    open_clip(page); loaded(page); step(page, 4)
+    page.click('#expKey'); page.wait_for_selector('#expVeil', state='visible')
+    assert 'frame 5' in page.inner_text('#copyFrameSub').lower()
+    with page.expect_download(timeout=15000) as d: page.click('#shareFrame')
+    p = tmp_path / 'f.png'; d.value.save_as(p)
+    from PIL import Image
+    im = Image.open(p); assert im.size == (640, 360) and d.value.suggested_filename.endswith('frame 5.png')

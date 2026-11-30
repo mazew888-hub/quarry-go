@@ -20,7 +20,7 @@ def test_no_external_requests(page):
     page.wait_for_selector('.rv-clip', timeout=30000); page.locator('.rv-clip').last.click()
     page.wait_for_function("document.getElementById('log2').textContent.includes('loaded in')", timeout=30000)
     page.click('#play'); page.wait_for_timeout(400); page.click('#play')
-    page.click('#more')
+    page.click('#expKey')
     with page.expect_download(timeout=30000): page.click('#export')
     outside = [u for u in seen if not u.startswith(OK)]
     assert outside == []

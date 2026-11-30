@@ -66,7 +66,7 @@ def test_export_feedback_from_inside_the_player(page):
     home(page); new_review(page); in_player(page)
     page.click('#secBtn'); page.click('#wKey')                # a key: the video counts as retimed once moved
     page.click('#wUp'); page.click('#wUp')
-    page.click('#more'); page.click('#exportAll')
+    page.click('#expKey'); page.click('#exportAll')
     page.wait_for_selector('#exportVeil .ex-sheet')
     rows = page.locator('#exportVeil .ex-list .li')
     assert rows.count() == 1                                   # just this video
