@@ -185,7 +185,10 @@ export function createSort(root, { phone, drive, toast }) {
     const onErr = () => {
       if (one.url && v.currentSrc !== one.url && v.getAttribute('src') !== one.url) { v.src = one.url; tries = 0; go(); return; }
       v.removeEventListener('error', onErr);
-      badge(`Can't play this video here · <a href="https://x.com/i/status/${encodeURIComponent(post.id)}" target="_blank" rel="noreferrer">Open on X</a>`, 'err');
+      // a small code under the message says why (for sorting out problems): the error number and the address
+      const why = v.error ? `error ${v.error.code}${v.error.message ? ' ' + v.error.message.slice(0, 40) : ''}` : 'no error code';
+      let host = ''; try { const u = new URL(v.currentSrc || v.getAttribute('src') || ''); host = u.host + u.pathname.slice(-24); } catch {}
+      badge(`Can't play this video here · <a href="https://x.com/i/status/${encodeURIComponent(post.id)}" target="_blank" rel="noreferrer">Open on X</a><small style="display:block;opacity:.55;font-size:10px;margin-top:4px">${esc(why)} · ${esc(host)}</small>`, 'err');
     };
     v.addEventListener('error', onErr);
     go();
