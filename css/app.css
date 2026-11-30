@@ -741,3 +741,8 @@ body.xt-reveal #sort,body.xt-reveal #tabbar{z-index:45}
 /* no iPhone play button of its own on Sort's videos (ours shows when it's needed) */
 .so-card video::-webkit-media-controls-start-playback-button{display:none!important;-webkit-appearance:none}
 .so-card video::-webkit-media-controls{display:none!important}
+/* narrow phones (Galaxy S22 and the like, 360 wide): the draw tools shrink to fit instead of running off the side */
+@media (max-width:379px){
+  #player.phone #tray{padding-left:8px;padding-right:8px;gap:2px}
+  #player.phone #tray .rk,#player.phone #tray .slot .rk{width:auto;flex:0 1 40px;min-width:30px;height:auto;aspect-ratio:1}
+}

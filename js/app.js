@@ -22,7 +22,7 @@ import { mirrorCorners } from './loader.js';
 import { videoTiming } from './demux.js';
 import { createLibrary } from './library.js';
 
-export const VERSION = '0.9.77';
+export const VERSION = '0.9.78';
 const $ = id => document.getElementById(id);
 const local = ['localhost', '127.0.0.1'].includes(location.hostname);
 
@@ -52,7 +52,10 @@ function fitScreen() {
   const root = document.documentElement, standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   const landscape = innerWidth > innerHeight, full = landscape ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height);
   const short = full - innerHeight;
-  root.style.setProperty('--appH', standalone && short > 8 && short < 90 ? `${full}px` : '100%');
+  // iPhone/iPad only: on Android the screen's height includes the status and navigation bars, so sizing to it
+  // pushed the bottom of the app under the navigation buttons
+  const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  root.style.setProperty('--appH', ios && standalone && short > 8 && short < 90 ? `${full}px` : '100%');
   const angle = (screen.orientation && screen.orientation.angle) ?? window.orientation ?? 0;
   root.classList.toggle('notch-l', landscape && (angle === 90));
   root.classList.toggle('notch-r', landscape && (angle === 270 || angle === -90));
