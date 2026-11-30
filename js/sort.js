@@ -81,6 +81,8 @@ export function createSort(root, { phone, drive, toast }) {
       <a class="so-onx" href="${esc(xUrl)}" target="_blank" rel="noreferrer">On X ↗</a></div>
       ${post.text ? `<div class="so-text">${esc(post.text)}</div>` : ''}</div>`;
   }
+  // let go of a card's video properly (a removed video can keep holding one of iPhone's few video players)
+  const release = el => { for (const v of el.querySelectorAll('video')) { try { v.pause(); v.removeAttribute('src'); v.load(); } catch {} } };
   const FEEL = `<div class="so-dim"></div><div class="so-badge keep">${I.check}<em>KEEP</em></div><div class="so-badge skip">${I.cross}<em>SKIP</em></div>`;
 
   function message(title, body, button) {
@@ -124,10 +126,11 @@ export function createSort(root, { phone, drive, toast }) {
     const stage = $('soStage'), under = stage.querySelector('.so-card.under');
     const underHtml = next ? `<div class="so-card under" data-id="${esc(next.id)}">${media(next, false)}${who(next)}${FEEL}</div>` : '';
     if (under && under.dataset.id === String(post.id) && mediaIx === 0) {
-      for (const el of [...stage.children]) if (el !== under) el.remove();
+      for (const el of [...stage.children]) if (el !== under) { release(el); el.remove(); }
       under.className = 'so-card top'; under.id = 'soCard'; under.removeAttribute('data-id'); under.style.cssText = ''; under.querySelector('.so-who').style.opacity = '';
       under.insertAdjacentHTML('beforebegin', underHtml);
     } else {
+      release(stage);
       stage.innerHTML = underHtml + `<div class="so-card top" id="soCard">${media(post, true)}${who(post)}${FEEL}</div>`;
     }
     // "On X" opens the post in the X app (or x.com) to look at it there; nothing is changed on X
@@ -137,32 +140,22 @@ export function createSort(root, { phone, drive, toast }) {
     top.querySelector('.so-onx').addEventListener('click', () => { Feel.tap(); Feel.sound('mouse'); });
     wire(top, post);
     startVideo($('soCard'), post);
-    // the next post's video: use the hidden player that's been loading it, so nothing downloads twice
-    let uv = stage.querySelector('.so-card.under video');
-    const w = uv && warm.get(uv.getAttribute('src'));
-    if (w && w.tagName === 'VIDEO') {
-      warm.delete(uv.getAttribute('src')); w.className = 'so-media'; w.style.cssText = ''; w.loop = true; w.autoplay = true;
-      if (uv.poster) w.poster = uv.poster; w.removeAttribute('aria-hidden'); uv.replaceWith(w); uv = w;
-    }
+    const uv = stage.querySelector('.so-card.under video');
     if (uv) { uv.muted = true; uv.playsInline = true; uv.play().catch(() => {}); }
     lookAhead(q.slice(2, 2 + AHEAD));
   }
-  // Look-ahead: the posts after the next one start downloading now, so they're already there when they
-  // come up (pictures into the browser's cache; videos into hidden players that hold what they've loaded)
+  // Look-ahead: the pictures (and video stills) of the posts after the next one load now. Videos aren't loaded
+  // ahead in hidden players any more: iPhone only keeps a few videos going at once, and the extra players made
+  // videos on the cards fail to load ("Can't play this video here").
   const AHEAD = 2, warm = new Map();   // url → hidden <video> or Image
   function lookAhead(posts) {
     const want = new Set();
     const src = m => m.type === 'photo' ? m.url : (m.url_phone || m.url);   // a smaller copy for the phone, when Quarry sends one
     for (const p of posts) { const m = (p.media || [])[0]; if (m && m.url) want.add(src(m)), m.poster && want.add(m.poster); }
-    for (const [u, el] of warm) if (!want.has(u)) { if (el.tagName === 'VIDEO') { el.removeAttribute('src'); el.load(); el.remove(); } warm.delete(u); }
+    for (const u of [...warm.keys()]) if (!want.has(u)) warm.delete(u);
     for (const p of posts) {
       const m = (p.media || [])[0]; if (!m || !m.url) continue;
       for (const u of [m.poster, m.type === 'photo' ? m.url : null].filter(Boolean)) if (!warm.has(u)) { const i = new Image(); i.decoding = 'async'; i.src = u; warm.set(u, i); }
-      if (m.type !== 'photo' && !warm.has(src(m))) {
-        const v = document.createElement('video'); v.muted = true; v.defaultMuted = true; v.playsInline = true; v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); v.preload = 'auto'; v.src = src(m);
-        v.style.cssText = 'position:fixed;width:2px;height:2px;left:-10px;top:0;opacity:0;pointer-events:none';
-        v.setAttribute('aria-hidden', 'true'); document.body.append(v); v.load(); warm.set(src(m), v);
-      }
     }
   }
 
