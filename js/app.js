@@ -21,8 +21,9 @@ import { esc } from './ui.js';
 import { mirrorCorners } from './loader.js';
 import { videoTiming } from './demux.js';
 import { createLibrary } from './library.js';
+import { createInbox, addLink } from './inbox.js';
 
-export const VERSION = '0.9.86';
+export const VERSION = '0.9.87';
 const $ = id => document.getElementById(id);
 const local = ['localhost', '127.0.0.1'].includes(location.hostname);
 
@@ -394,7 +395,7 @@ $('missingBack').onclick = () => { hide('missing'); const d = fileMode.day; loca
 
 // ---------- routing and lifecycle
 // ---------- tabs: Review, Sort, Library
-let sortTab = null, libTab = null, tagTab = null;
+let sortTab = null, libTab = null, tagTab = null, inboxTab = null;
 // Quarry Go is a review app first: Sort and Library stay hidden until switched on in Settings.
 // Opening a video: the loader in the middle of the screen until the first frames are in
 let stopOpening = null;
@@ -444,8 +445,11 @@ function rippleIn(els, x, y) {
   });
 }
 function setTab(name) {
-  $('tabbar').classList.toggle('show', !!name && extraTabs());
-  for (const t of ['review', 'sort', 'tag', 'library']) $('tab-' + t).classList.toggle('on', t === name);
+  // the bar shows for everyone (Reviews and Inbox); Sort and Tag only once Dev lab is open
+  $('tabbar').classList.toggle('show', !!name);
+  for (const t of ['sort', 'tag']) $('tab-' + t).hidden = !extraTabs();
+  for (const t of ['review', 'sort', 'tag', 'library', 'inbox']) $('tab-' + t).classList.toggle('on', t === name);
+  if (name !== 'inbox' && inboxTab) inboxTab.close();
   if (name !== 'review') $('reviews').classList.remove('show');
   if (name !== 'sort' && sortTab) sortTab.close();
   if (name !== 'tag' && tagTab) tagTab.close();
@@ -475,6 +479,12 @@ function route() {
     setTab('library');
     if (!libTab) libTab = createLibrary($('library'), { phone, drive: G, toast });
     libTab.open();
+  }
+  else if (h === '#/inbox') {
+    openSeq++; if (player) { player.close(); player = null; }
+    setTab('inbox');
+    if (!inboxTab) inboxTab = createInbox($('inbox'), { phone, toast });
+    inboxTab.open();
   }
   else if (/^#\/d\/\d{4}-\d\d-\d\d$/.test(h)) { setTab('review'); showDay(h.slice(4)); }
   else { setTab('review'); showHistory(); }
@@ -555,5 +565,12 @@ else {
       had = true;
     });
   }
+  // Android's Share › Quarry Go (manifest share_target) opens ./?url=…&text=…: keep the link, then show the Inbox
+  const shared = new URLSearchParams(location.search);
+  if (shared.has('url') || shared.has('text')) {
+    const text = [shared.get('url'), shared.get('text'), shared.get('title')].filter(Boolean).join(' ');
+    history.replaceState(null, '', location.pathname + '#/inbox');
+    addLink(text).then(r => { toast(r === 'dup' ? 'Already in your inbox' : r ? 'Saved for Quarry' : 'No link to save'); route(); });
+  } else
   route();
 }

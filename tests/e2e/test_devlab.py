@@ -17,7 +17,7 @@ def hold(page, ms=3300, enter=True):
 
 def test_not_in_settings(page):
     go(page); page.click('#gear'); page.wait_for_selector('#settingsVeil', state='visible')
-    assert 'X likes' not in page.inner_text('#settingsVeil') and page.locator('#tabbar.show').count() == 0
+    assert 'X likes' not in page.inner_text('#settingsVeil') and page.locator('#tab-sort').is_hidden()
 
 def test_hold_shows_the_title_card_and_a_tap_opens_sort_with_a_ripple(page):
     go(page); page.evaluate("localStorage.setItem('qg_extra_tabs', '0')")
@@ -41,4 +41,4 @@ def test_sort_shut_after_reload(page):
     go(page); hold(page); page.wait_for_selector('#sort.show')
     page.reload(); page.wait_for_selector('#reviews.show')
     page.evaluate("location.hash = '#/sort'"); page.wait_for_timeout(300)
-    assert page.locator('#sort.show').count() == 0 and page.locator('#tabbar.show').count() == 0
+    assert page.locator('#sort.show').count() == 0 and page.locator('#tab-sort').is_hidden()

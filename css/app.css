@@ -106,10 +106,36 @@ input[type=file]{display:none}
 #tabbar.show{display:flex}
 .tab{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 0;border-radius:12px;color:var(--faint);
   text-decoration:none;font:500 11px/1 "Rubik",system-ui;letter-spacing:.3px;-webkit-touch-callout:none}
+.tab[hidden]{display:none}
 .tab.on{color:var(--acc-l);text-shadow:0 0 14px var(--glow)}
 .tab.on svg{filter:drop-shadow(0 4px 10px var(--glow))}
 #reviews,#library{padding-bottom:calc(env(safe-area-inset-bottom) + 90px)}
 #sort{padding-bottom:calc(env(safe-area-inset-bottom) + 76px)}
+
+/* ---- Inbox: links and pictures kept for Quarry ---- */
+#inbox{position:fixed;inset:0;display:none;flex-direction:column;background:var(--page);padding-top:calc(env(safe-area-inset-top) + 28px);padding-bottom:calc(env(safe-area-inset-bottom) + 76px)}
+#inbox.show{display:flex}
+.ib-lead{margin:6px 18px 14px;font-size:13px;line-height:1.4;color:var(--mut)}
+.ib-adds{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 16px 12px}
+.ib-add{height:84px;border-radius:18px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;font:600 14px/1 "Rubik",system-ui}
+.ib-add svg{width:26px;height:26px}
+.ib-type[hidden]{display:none}
+.ib-type{display:flex;gap:8px;margin:0 16px 12px}
+.ib-type input{flex:1;min-width:0;height:44px;border:0;border-radius:12px;padding:0 14px;background:var(--well);box-shadow:var(--pressed-sm);color:var(--ink);font:400 16px "Rubik",system-ui}
+.ib-list{flex:1;min-height:0;overflow:auto;padding:0 12px 12px;-webkit-overflow-scrolling:touch}
+.ib-row{display:flex;align-items:center;gap:12px;padding:10px;margin-bottom:8px;border-radius:14px;background:var(--surf);box-shadow:var(--raised)}
+.ib-row.sent{opacity:.5;box-shadow:none;background:transparent}
+.ib-pic,.ib-ic{width:48px;height:48px;flex:none;border-radius:10px;background:var(--well) center/cover;display:grid;place-items:center;color:var(--mut)}
+.ib-ic svg{width:22px;height:22px}
+.ib-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.ib-t b{font:600 14px/1.2 "Rubik",system-ui;color:var(--ink)}
+.ib-t span{font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ib-row em{font-style:normal;font-size:11px;color:var(--faint);flex:none}
+.ib-del{width:34px;height:34px;min-width:34px;padding:0;border-radius:50%;flex:none;color:var(--mut)}
+.ib-del svg{width:14px;height:14px}
+.ib-sub{margin:14px 4px 8px;font-size:11px;font-weight:600;letter-spacing:1.5px;color:var(--faint);text-transform:uppercase}
+.ib-empty{display:flex;flex-direction:column;align-items:center;gap:12px;padding:40px 24px;text-align:center;color:var(--faint);font-size:13px;line-height:1.5}
+.ib-empty svg{width:34px;height:34px;opacity:.6}
 
 /* ---- shared bits ---- */
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}

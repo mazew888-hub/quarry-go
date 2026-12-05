@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+globalThis.addEventListener ??= () => {}; globalThis.document ??= { addEventListener() {} };
+const { findLink, siteOf } = await import('../js/inbox.js');
+assert.equal(findLink('Check this out https://pin.it/4zdj8772l'), 'https://pin.it/4zdj8772l');
+assert.equal(findLink('(https://x.com/a/status/1).'), 'https://x.com/a/status/1');
+assert.equal(findLink('pin.it/abc'), 'https://pin.it/abc');
+assert.equal(findLink('just words'), '');
+assert.equal(siteOf('https://pin.it/x'), 'Pinterest');
+assert.equal(siteOf('https://www.pinterest.com/pin/1'), 'Pinterest');
+assert.equal(siteOf('https://x.com/a'), 'X');
+assert.equal(siteOf('https://example.org/a'), 'example.org');
+console.log('inbox ok');

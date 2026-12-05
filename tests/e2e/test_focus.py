@@ -8,7 +8,7 @@ def fresh(browser, server):
 def test_review_only_by_default(browser, server):
     ctx, page = fresh(browser, server)
     page.goto(BASE + '#/'); page.wait_for_selector('#reviews.show', timeout=8000)
-    assert not page.locator('#tabbar').is_visible()
+    assert page.locator('#tab-inbox').is_visible() and page.locator('#tab-sort').is_hidden() and page.locator('#tab-tag').is_hidden()
     page.evaluate("location.hash = '#/library'"); page.wait_for_timeout(300)
     assert page.evaluate('location.hash') in ('#/', '')
     assert page.locator('#reviews.show').count() == 1
