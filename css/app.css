@@ -406,8 +406,18 @@ body:has(#tabbar.show) #reviews .dock{bottom:calc(env(safe-area-inset-bottom) + 
 /* + (any colour) then the colours drawn with lately, on one row under the palette */
 .palRow{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:6px;width:100%;flex:0 0 100%}
 .palRecent{display:contents}
+.standRow{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:6px;width:100%;flex:0 0 100%;align-items:center}
+.stCap{grid-column:span 5;font:600 10.5px/1.2 Rubik,system-ui;letter-spacing:.1em;text-transform:uppercase;color:var(--mut);padding-left:2px}
+.palStand{display:contents}
+.palStand .sw{width:100%!important;height:auto!important;aspect-ratio:1;border-radius:50%!important;box-shadow:inset 0 0 0 1px rgba(255,255,255,.14)!important}
+#penRow .palStand .sw.on{box-shadow:0 0 0 2px var(--surf),0 0 0 4px var(--ink)!important}
+#palDrop.on{color:#fff;background:var(--acc);box-shadow:0 0 0 2px var(--surf),0 0 0 4px var(--acc)}
+#player.picking #cv{cursor:crosshair}
+.aid .al .gh{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;vertical-align:-3px;margin-right:6px}
 #palAdd{position:relative;display:grid;place-items:center;width:100%!important;height:auto!important;padding:0;aspect-ratio:1;border-radius:50%;background:var(--well);color:var(--ink);box-shadow:inset 0 0 0 1px rgba(255,255,255,.22);cursor:pointer}
 #palAdd .ic{width:60%;height:60%}
+#palDrop{appearance:none;border:0;display:grid;place-items:center;width:100%;padding:0;aspect-ratio:1;border-radius:50%;background:var(--well);color:var(--ink);box-shadow:inset 0 0 0 1px rgba(255,255,255,.22)}
+#palDrop .ic{width:58%;height:58%}
 #palAdd input{position:absolute;inset:0;opacity:0;width:100%;height:100%;border:0;padding:0;cursor:pointer}
 /* size and opacity: frosted sliders on the left edge, only while drawing */
 .esl{position:absolute;z-index:4;left:max(10px,env(safe-area-inset-left));width:28px;height:130px;border-radius:14px;touch-action:none;
@@ -427,6 +437,9 @@ body:has(#tabbar.show) #reviews .dock{bottom:calc(env(safe-area-inset-bottom) + 
 #bot .readout .cap{font-size:10px;font-weight:600;letter-spacing:2px;color:var(--mut);text-transform:uppercase}
 #fr{display:inline-block;padding:4px 12px;border-radius:12px;box-shadow:var(--pressed-sm);font-size:12px;color:var(--mut)}
 #fr b{font-size:17px;font-weight:600;color:var(--ink);margin-right:1px}
+/* how much longer or shorter the time warp made the shot (tap for both lengths) */
+.wLen{appearance:none;border:0;flex:none;padding:5px 9px;border-radius:999px;font:600 11.5px/1 "Rubik",system-ui;background:var(--well);box-shadow:var(--pressed-sm);color:var(--mut);font-variant-numeric:tabular-nums;white-space:nowrap}
+.wLen.longer{color:#FFB36B}.wLen.shorter{color:#7FC8F8}
 #wInfo{font-size:11.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 #bot .lane{display:flex;flex-direction:column}
 #scrub{width:100%;height:32px;display:block;touch-action:none}
@@ -490,6 +503,7 @@ body:has(#tabbar.show) #reviews .dock{bottom:calc(env(safe-area-inset-bottom) + 
 #noteIn{font-size:16px}
 #fr,#wCap{white-space:nowrap;flex:none}
 #dock.rt #wInfo{flex:1}
+@media (max-width:600px){#dock.rt #wCap{display:none!important}}   /* iPhone: the length chip takes the caption's place */
 /* sideways: frosted, see-through cards so the video shows through */
 @media (orientation:landscape) and (max-height:600px){
   #player .fcard{background:rgba(42,45,51,.5);-webkit-backdrop-filter:blur(16px) saturate(1.1);backdrop-filter:blur(16px) saturate(1.1);
@@ -780,4 +794,3 @@ body.xt-reveal #sort,body.xt-reveal #tabbar{z-index:45}
 #expVeil #exportAll{width:100%;height:64px;border-radius:18px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
 #expVeil #exportAll .big{font-size:17px}#expVeil #exportAll .sub{color:rgba(255,255,255,.85);font-size:12px}
 #expVeil .expGrid:has(#exportBoth[style*="none"]) #export{grid-column:1/-1}
-#expVeil #copyFrame{grid-column:1/-1}

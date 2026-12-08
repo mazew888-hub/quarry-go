@@ -135,5 +135,22 @@ export function renderer({ frames, W, H, state }) {
     }
     c.restore();
   }
-  return { drawMark, visible, compose, pic, noteFrames, noteBanner, noteBar, barH };
+  // Exports: the faint frame readout in the picture's top-right corner, as desktop Quarry's: "f12", and with a
+  // time warp "f12 · src 9" (the video's own frame). n and src count from 1. x0: the left edge of this picture.
+  function frameTag(c, n, src = null, x0 = 0) {
+    const t = src == null ? `f${n}` : `f${n} · src ${src}`, fs = Math.max(12, Math.round(W / 48)), m = fs * 0.7;
+    c.save(); c.setTransform(1, 0, 0, 1, 0, 0);
+    c.font = `600 ${fs}px Rubik,system-ui,sans-serif`; c.textAlign = 'right'; c.textBaseline = 'top';
+    // dark on light frames, light on dark ones (as desktop's corner readout), judged from the pixels under it
+    let light = false;
+    try {
+      const tw = Math.ceil(c.measureText(t).width), d = c.getImageData(Math.max(0, x0 + W - m - tw), m, Math.max(1, tw), fs).data;
+      let sum = 0; for (let i = 0; i < d.length; i += 16) sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+      light = sum / (d.length / 16) > 150;
+    } catch { /* a tainted canvas: keep light text */ }
+    c.shadowColor = light ? 'rgba(255,255,255,.5)' : 'rgba(0,0,0,.6)'; c.shadowBlur = fs * 0.35; c.fillStyle = light ? 'rgba(20,22,26,.7)' : 'rgba(255,255,255,.62)';
+    c.fillText(t, x0 + W - m, m);
+    c.restore();
+  }
+  return { drawMark, visible, compose, pic, noteFrames, noteBanner, noteBar, barH, frameTag };
 }

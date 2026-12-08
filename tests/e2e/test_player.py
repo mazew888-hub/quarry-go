@@ -702,3 +702,38 @@ def test_export_key_copies_a_frame_with_its_number(page):
     size = page.evaluate("""async () => { const [it] = await navigator.clipboard.read(); const b = await it.getType('image/png');
         const im = await createImageBitmap(b); return [im.width, im.height]; }""")
     assert size == [640, 360]
+
+# ---------- brought over from desktop Quarry (Dec 2026)
+def test_time_warp_length_chip(page):
+    open_clip(page); loaded(page)
+    page.click('#secBtn'); assert page.inner_text('#wLen') == 'Same length'
+    step(page, 10); page.click('#wKey'); page.click('#wRight'); page.click('#wRight')
+    assert page.inner_text('#wLen') == '2 f longer' and 'longer' in page.get_attribute('#wLen', 'class')
+    page.click('#wLen'); page.wait_for_function("document.getElementById('stxt').textContent.startsWith('Original 72 f')")
+
+def test_frames_zip_follows_the_warp(page):
+    open_clip(page); loaded(page)
+    page.click('#secBtn'); step(page, 10); page.click('#wKey'); page.click('#wRight'); page.click('#secBtn')
+    page.evaluate("() => { navigator.canShare = null; }")
+    page.click('#expKey'); page.wait_for_selector('#expVeil', state='visible')
+    with page.expect_download(timeout=60000) as d: page.click('#exportFrames')
+    import zipfile
+    z = zipfile.ZipFile(d.value.path()); names = z.namelist()
+    assert d.value.suggested_filename.endswith(' - frames.zip') and len(names) == 73   # 72 frames, one more from the warp
+    assert names[0].endswith('.0001.png') and names[-1].endswith('.0073.png') and '/' in names[0]
+
+def test_stands_out_and_eyedropper(page):
+    open_clip(page); loaded(page)
+    page.click('#annBtn'); page.click('#colorBtn')
+    page.wait_for_function("document.querySelectorAll('#palStand .sw').length === 4")
+    page.click('#palStand .sw >> nth=0')
+    c = page.evaluate("JSON.parse(localStorage.getItem('qg_pen')).color")
+    assert page.locator('#penRow').is_hidden()   # a colour picked closes the panel on iPhone
+    page.click('#colorBtn'); page.click('#palDrop')
+    assert page.locator('#penRow').is_hidden()
+    ox, oy, w, h = [int(v) for v in page.get_attribute('#cv', 'data-pic').split(',')]; b = page.locator('#cv').bounding_box()
+    page.mouse.click(b['x'] + ox + w / 2, b['y'] + oy + h / 2)   # the middle of the picture
+    page.wait_for_function("document.getElementById('stxt').textContent.startsWith('Picked #')")
+    picked = page.evaluate("JSON.parse(localStorage.getItem('qg_pen')).color")
+    assert picked != c and picked.startswith('#') and len(picked) == 7
+    assert page.evaluate("JSON.parse(localStorage.getItem('qg_recent'))[0]") == picked

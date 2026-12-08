@@ -3,7 +3,8 @@
 // and every edit goes back out through onChange with just the fields that changed.
 import { posAtOrAfter, posAtOrBefore } from './retime.js';
 import * as TW from './warp.js';
-import { exportVideo, deliver } from './export.js';
+import { exportVideo, exportFrames, deliver } from './export.js';
+import { standOut, pickAt } from './colours.js';
 import { renderer, roundRect } from './render.js';
 export { roundRect };
 import { ink, widthFor, SMOOTH_DEFAULT } from './stroke.js';
@@ -101,7 +102,7 @@ export function openPlayer(root, { media, review = null, name = 'clip', onChange
   }
 
   // ---------- marks (drawn by render.js, shared with the review exporter)
-  const { drawMark, visible, compose, noteBar, barH } = renderer({ frames, W, H, state: () => ({ marks, holds, retimed, shown, trace,
+  const { drawMark, visible, compose, noteBar, barH, frameTag } = renderer({ frames, W, H, state: () => ({ marks, holds, retimed, shown, trace,
     onion: onion.on && !playing && !quietAids ? onion : null }) });
 
   // ---------- drawing
@@ -110,9 +111,11 @@ export function openPlayer(root, { media, review = null, name = 'clip', onChange
   let zoomedAt = -1e9, zoomHide = 0;
   let drawQueued = 0;
   function drawSoon() { if (!drawQueued) drawQueued = requestAnimationFrame(() => { drawQueued = 0; draw(); }); }
+  let standAt = -1, standT = 0;
   function draw() {
     if (drawQueued) { cancelAnimationFrame(drawQueued); drawQueued = 0; }
     cur = seq[pos] ?? 0;
+    if (!playing && standAt !== cur && !$('penRow').hidden && $('penRow').offsetParent) { standAt = cur; clearTimeout(standT); standT = setTimeout(showStand, 120); }   // the suggestions follow the frame
     if (mode === 'note') $('noteBtnTxt').textContent = `${marks.some(m => m.type === 'note' && m.f === cur) ? 'Edit' : 'Add'} note at ${pos + 1}`;   // the frame number on screen (played), not the video's own
     const v = view();
     cx.setTransform(1, 0, 0, 1, 0, 0); cx.fillStyle = '#101114'; cx.fillRect(0, 0, cv.width, cv.height);
@@ -326,7 +329,7 @@ export function openPlayer(root, { media, review = null, name = 'clip', onChange
   function closeSheets() { for (const v of document.querySelectorAll('.veil')) v.style.display = 'none'; poke(); }
   for (const v of document.querySelectorAll('.veil')) on(v, 'click', e => { if (e.target === v) closeSheets(); });
   $('more').onclick = () => { stop(); renderNotes(); updateRetimeUi(); $('reset').hidden = Math.abs(zoom - 1) < .01 && !panX && !panY; openSheet('moreVeil'); };
-  $('expKey').onclick = () => { stop(); updateRetimeUi(); $('copyFrameSub').textContent = `Frame ${pos + 1} with its number, ready to paste`; openSheet('expVeil'); };
+  $('expKey').onclick = () => { stop(); updateRetimeUi(); $('copyFrameSub').textContent = `Frame ${pos + 1}, ready to paste`; openSheet('expVeil'); };
   // a single frame as a picture: the frame on screen with its drawings, its number in the bottom-right corner
   const frameShot = () => {
     const oc = document.createElement('canvas').getContext('2d'); oc.canvas.width = W; oc.canvas.height = H;
@@ -393,6 +396,7 @@ export function openPlayer(root, { media, review = null, name = 'clip', onChange
   let multi = null, pencilSeen = false, penPressure = false;
   // pressure to a width factor: harder presses thicken the line, as much as the Pressure setting says
   on(cv, 'pointerdown', e => {
+    if (picking) { e.preventDefault(); pickFrom(e.clientX, e.clientY); return; }
     try { cv.setPointerCapture(e.pointerId); } catch {}
     pts.set(e.pointerId, [e.clientX, e.clientY]);
     if (pts.size === 1) multi = { t: performance.now(), n: 1, moved: false, at: new Map() };
@@ -574,7 +578,7 @@ export function openPlayer(root, { media, review = null, name = 'clip', onChange
     if (open) { stop(); if (!tool) pick('draw'); showPen(); } else { if (tool) pick(null); showUi(); }
   };
   $('noteMode').onclick = () => { const open = $('pNotes').hidden; if (tool) pick(null); setNoteMode(open); };
-  $('colorBtn').onclick = () => { $('penRow').hidden = !$('penRow').hidden; if (!$('penRow').hidden) showAids(); };
+  $('colorBtn').onclick = () => { $('penRow').hidden = !$('penRow').hidden; if (!$('penRow').hidden) { showAids(); showStand(); } };
   // iPad: tuck the side panel away for watching, and back
   $('sideTab').onclick = () => { $('player').classList.toggle('tucked'); fitDock(); };
   // the bottom card's height places the mode pill and the tool cards just above it
@@ -614,12 +618,33 @@ export function openPlayer(root, { media, review = null, name = 'clip', onChange
   // near-identical colours (left by an earlier picker bug) count once
   const rgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
   recent = recent.filter((c, i) => !recent.slice(0, i).some(d => rgb(c).reduce((n, v, k) => n + Math.abs(v - rgb(d)[k]), 0) < 24));
-  function showRecent() { $('palRecent').innerHTML = recent.map(swatch).join(''); }
-  const usedColor = c => { recent = [c, ...recent.filter(x => x.toLowerCase() !== c.toLowerCase())].slice(0, 8); try { localStorage.setItem('qg_recent', JSON.stringify(recent)); } catch {} showRecent(); };
+  function showRecent() { $('palRecent').innerHTML = recent.slice(0, 7).map(swatch).join(''); }
+  const usedColor = c => { recent = [c, ...recent.filter(x => x.toLowerCase() !== c.toLowerCase())].slice(0, 7); try { localStorage.setItem('qg_recent', JSON.stringify(recent)); } catch {} showRecent(); };
   // + : the system colour picker, for any colour; the colour joins Recent
   // dragging in the picker sends every colour passed through: only the one settled on joins Recent
   $('palPick').oninput = () => { pen.color = $('palPick').value.toUpperCase(); if (tool === 'erase' || !tool) pick('draw'); savePen(); showPen(); poke(); };
   $('palPick').onchange = () => { $('palPick').oninput(); usedColor(pen.color); };
+  // Stands out here: the colours that show best on this frame (worked out from a small copy of it)
+  function showStand() {
+    if ($('penRow').hidden) return; standAt = cur;
+    const w = 48, h = Math.max(1, Math.round(48 * H / W)), c = document.createElement('canvas'); c.width = w; c.height = h;
+    const cx = c.getContext('2d', { willReadFrequently: true }); cx.setTransform(w / W, 0, 0, h / H, 0, 0);
+    try { exportCompose(cx, cur, false); $('palStand').innerHTML = standOut(cx.getImageData(0, 0, w, h).data).map(swatch).join(''); } catch { $('palStand').innerHTML = ''; }
+    showPen();
+  }
+  // the eyedropper: tap it, then tap the picture
+  let picking = false;
+  const setPicking = v => { picking = v; $('palDrop').classList.toggle('on', v); $('player').classList.toggle('picking', v); };
+  $('palDrop').onclick = e => { e.stopPropagation(); setPicking(!picking); if (picking) { $('penRow').hidden = true; status('Tap the picture to pick a colour', 0); setTimeout(() => status(''), 1600); } };
+  function pickFrom(clientX, clientY) {
+    const [x, y] = toVideo(clientX, clientY); setPicking(false);
+    if (x < 0 || y < 0 || x >= W || y >= H) return;
+    const c = document.createElement('canvas'); c.width = 3; c.height = 3; const cx = c.getContext('2d', { willReadFrequently: true });
+    cx.setTransform(1, 0, 0, 1, 1 - Math.round(x), 1 - Math.round(y)); exportCompose(cx, cur, false);
+    const col = pickAt(cx.getImageData(0, 0, 3, 3).data, 3, 3, 1, 1); if (!col) return;
+    pen.color = col; if (tool === 'erase' || !tool) pick('draw'); usedColor(col); savePen(); showPen(); poke();
+    status(`Picked ${col}`, 0); setTimeout(() => status(''), 1200);
+  }
   $('penRow').onclick = e => {
     const c = e.target.closest('.sw'), z = e.target.closest('.sz');
     if (c) { pen.color = c.dataset.color; if (tool === 'erase' || !tool) pick('draw'); if (!isPad()) $('penRow').hidden = true; }   // iPad: the colours stay in the panel
@@ -733,10 +758,19 @@ export function openPlayer(root, { media, review = null, name = 'clip', onChange
     $('exportBoth').style.display = w ? '' : 'none';
     $('export').querySelector('.big').textContent = w ? 'Retimed video' : 'Notes video';
   }
+  // the length chip: what the time warp did to the shot's length
+  const secs = n => `${(n / fps).toFixed(1)} s`;
+  function showLen() {
+    const a = frames.length, b = warped() ? TW.frameMap(warp, a).length : a, d = b - a, el = $('wLen');
+    el.textContent = d === 0 ? 'Same length' : `${Math.abs(d)} f ${d > 0 ? 'longer' : 'shorter'}`;
+    el.className = 'wLen' + (d > 0 ? ' longer' : d < 0 ? ' shorter' : '');
+    el.dataset.both = `Original ${a} f (${secs(a)}) · retimed ${b} f (${secs(b)})`;
+  }
+  $('wLen').onclick = () => { status($('wLen').dataset.both, 0); setTimeout(() => status(''), 2200); };
   let selKey = -1, wView = null;           // the selected key; the curve's view (null = the whole curve)
   function setWarpMode(open) {
     if (open) { setTray(false); setNoteMode(false); undoTo('warpUndoSlot'); mode = 'retime'; } else if (mode === 'retime') mode = null;
-    $('wRows').hidden = !open; $('wTop').hidden = !open; $('wPanel').hidden = !open; $('wCap').hidden = !open; $('wInfo').hidden = !open;
+    $('wRows').hidden = !open; $('wTop').hidden = !open; $('wPanel').hidden = !open; $('wCap').hidden = !open; $('wInfo').hidden = !open; $('wLen').hidden = !open;
     $('secBtn').classList.toggle('on', open); $('dock').classList.toggle('rt', open);
     fitDock();
     if (open) {
@@ -824,6 +858,7 @@ export function openPlayer(root, { media, review = null, name = 'clip', onChange
       else if (k.t === 'flat') { wx.fillRect(px - r * 1.4, py - r * 0.5, r * 2.8, r); }
       else { wx.beginPath(); wx.arc(px, py, r, 0, Math.PI * 2); k.t === 'linear' ? (wx.fillStyle = '#1D2024', wx.fill(), wx.stroke()) : wx.fill(); }
     });
+    showLen();
     const i = selIndex();
     $('wInfo').textContent = i >= 0 ? `Key ${i + 1} · played ${warp[i].x + 1} → video ${Math.round(warp[i].y) + 1}` : `Frame ${pos + 1} shows ${seq[pos] + 1}`;
     $('wTan').lastElementChild.textContent = i >= 0 ? TAN_NAMES[warp[i].t] : 'Tangent';
@@ -937,7 +972,7 @@ export function openPlayer(root, { media, review = null, name = 'clip', onChange
   // ---------- export
   // exports carry the tracing paper (as Quarry's do) but not the onion skin
   const exportCompose = (...a) => { quietAids = true; try { compose(...a); } finally { quietAids = false; } };
-  const exportCtx = () => ({ frames, fps, W, H, marks, warpSeq: warped() ? TW.frameMap(warp, frames.length) : null, name, compose: exportCompose, bar: noteBar, barH, closeSheets, stop, loading: () => media.loading, left: () => ac.signal.aborted });
+  const exportCtx = () => ({ frames, fps, W, H, marks, warpSeq: warped() ? TW.frameMap(warp, frames.length) : null, name, compose: exportCompose, bar: noteBar, barH, frameTag, closeSheets, stop, loading: () => media.loading, left: () => ac.signal.aborted });
 
   // ---------- drawing aids, in More
   function showAids() {
@@ -956,6 +991,7 @@ export function openPlayer(root, { media, review = null, name = 'clip', onChange
   $('paperAmt').onclick = e => { const t = +e.target.dataset.t; if (t) setTrace(t); };
   $('export').onclick = () => exportVideo(warped() ? 'retimed' : 'notes', exportCtx());
   $('exportBoth').onclick = () => exportVideo('both', exportCtx());
+  $('exportFrames').onclick = () => exportFrames(exportCtx());
 
   // ---------- start
   $('player').classList.add('open'); $('pName').textContent = name;

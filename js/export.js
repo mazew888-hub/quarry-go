@@ -4,7 +4,7 @@ import { log, status } from './player.js';
 import { roundRect } from './render.js';
 
 export async function exportVideo(kind, ctx) {
-  const { frames, fps, W, H, warpSeq, name, compose, bar = null, barH = () => 0, closeSheets, stop, loading, left = () => false } = ctx;  // left(): the player was closed  // warpSeq: the time warp's frames, or null
+  const { frames, fps, W, H, warpSeq, name, compose, bar = null, barH = () => 0, frameTag = () => {}, closeSheets, stop, loading, left = () => false } = ctx;  // left(): the player was closed  // warpSeq: the time warp's frames, or null
   stop(); closeSheets();
   if (loading()) { status('Still loading frames. Try again in a moment.', 0); setTimeout(() => status(''), 2200); return; }
   const both = kind === 'both', ret = kind !== 'notes';
@@ -24,10 +24,11 @@ export async function exportVideo(kind, ctx) {
       draw: (oc, i) => {
         if (both) {
           oc.fillStyle = '#1D2024'; oc.fillRect(0, 0, oc.canvas.width, oc.canvas.height);
-          compose(oc, oseq[Math.min(i, oseq.length - 1)], !bar, false); tag(oc, 0, 'Original');
-          oc.setTransform(1, 0, 0, 1, w2 + gap, 0); compose(oc, rseq[Math.min(i, rseq.length - 1)], !bar, true);
-          oc.setTransform(1, 0, 0, 1, 0, 0); tag(oc, w2 + gap, 'Retimed');
-        } else compose(oc, rseq[i], !bar, warped);
+          const a = Math.min(i, oseq.length - 1), b = Math.min(i, rseq.length - 1);
+          compose(oc, oseq[a], !bar, false); tag(oc, 0, 'Original'); frameTag(oc, a + 1);
+          oc.setTransform(1, 0, 0, 1, w2 + gap, 0); compose(oc, rseq[b], !bar, true);
+          oc.setTransform(1, 0, 0, 1, 0, 0); tag(oc, w2 + gap, 'Retimed'); frameTag(oc, b + 1, warped ? rseq[b] + 1 : null, w2 + gap);
+        } else { compose(oc, rseq[i], !bar, warped); frameTag(oc, i + 1, warped ? rseq[i] + 1 : null); }
         if (bar) bar(oc, rseq, Math.min(i, rseq.length - 1), warped);   // notes in the black bar under the picture
       },
       onFrame: (i, t) => { if (!left()) status(`Exporting frame ${i} / ${t}`, i / t); },
@@ -40,6 +41,31 @@ export async function exportVideo(kind, ctx) {
   log(`exported ${file.name}: ${(blob.size / 1e6).toFixed(1)} MB in ${((performance.now() - t0) / 1000).toFixed(1)}s (${how})`);
   status('');
   await deliver(file);
+}
+
+// Image sequence for hand-off, as desktop Quarry's "Image sequence (zip)": every frame a PNG with its drawings,
+// its frame readout and the notes bar, following the time warp when it's on. Inside "name - frames.zip" as
+// name/name.0001.png, name/name.0002.png …
+export async function exportFrames(ctx) {
+  const { frames, W, H, warpSeq, name, compose, bar = null, barH = () => 0, frameTag = () => {}, closeSheets, stop, loading, left = () => false } = ctx;
+  stop(); closeSheets();
+  if (loading()) { status('Still loading frames. Try again in a moment.', 0); setTimeout(() => status(''), 2200); return; }
+  const { zipParts } = await import('./zip.js');
+  const seq = warpSeq || frames.map((_, i) => i), warped = !!warpSeq;
+  const c = document.createElement('canvas'); c.width = W; c.height = H + (bar ? barH() : 0); const oc = c.getContext('2d');
+  const safe = String(name).replace(/[\\/:*?"<>|]+/g, '_'), files = [];
+  for (let j = 0; j < seq.length; j++) {
+    if (left()) { status(''); return; }
+    oc.setTransform(1, 0, 0, 1, 0, 0); oc.clearRect(0, 0, c.width, c.height);
+    compose(oc, seq[j], !bar, warped); frameTag(oc, j + 1, warped ? seq[j] + 1 : null);
+    if (bar) bar(oc, seq, j, warped);
+    const png = await new Promise(r => c.toBlob(r, 'image/png'));
+    files.push({ name: `${safe}/${safe}.${String(j + 1).padStart(4, '0')}.png`, data: new Uint8Array(await png.arrayBuffer()) });
+    status(`Saving frame ${j + 1} / ${seq.length}`, (j + 1) / seq.length);
+    if (j % 6 === 5) await sleep(0);
+  }
+  status('');
+  await deliver(new File(zipParts(files), `${safe} - frames.zip`, { type: 'application/zip' }), { cap: 'Frames ready' });
 }
 
 export const recType = () => ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm']

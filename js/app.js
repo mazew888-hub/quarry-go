@@ -23,7 +23,7 @@ import { videoTiming } from './demux.js';
 import { createLibrary } from './library.js';
 import { createInbox, addLink } from './inbox.js';
 
-export const VERSION = '0.9.87';
+export const VERSION = '0.9.88';
 const $ = id => document.getElementById(id);
 const local = ['localhost', '127.0.0.1'].includes(location.hostname);
 

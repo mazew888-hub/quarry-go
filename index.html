@@ -54,11 +54,12 @@
     <button class="btn rk" id="colorBtn" aria-label="Colour"><i class="cdot"></i></button>
   </div>
   <div class="fcard" id="penRow" hidden>
+    <div class="standRow"><span class="stCap">Stands out here</span><div class="palStand" id="palStand" aria-label="Colours that stand out on this frame"></div></div>
     <div class="pal" id="pal" aria-label="Colours"></div>
-    <div class="palRow"><label class="add" id="palAdd" aria-label="Any colour"><input type="color" id="palPick"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></label><div class="palRecent" id="palRecent" aria-label="Recent colours"></div></div>
+    <div class="palRow"><label class="add" id="palAdd" aria-label="Any colour"><input type="color" id="palPick"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></label><button class="add" id="palDrop" aria-label="Pick a colour from the picture"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 4.5l5 5"/><path d="M17 7l-9.5 9.5L5 19l2.5-2.5L17 7"/><path d="M13 5.5l2-2a2.1 2.1 0 0 1 3 3l-2 2"/></svg></button><div class="palRecent" id="palRecent" aria-label="Recent colours"></div></div>
     <div class="aidCap">Drawing aids</div>
     <div class="aids">
-      <div class="aid"><button class="tog" id="onionBtn" aria-label="Onion skin"></button><span class="al">Onion skin</span>
+      <div class="aid"><button class="tog" id="onionBtn" aria-label="Ghosting"></button><span class="al"><svg class="gh" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0-6 6v11l2-1.6 2 1.6 2-1.6 2 1.6 2-1.6 2 1.6V9a6 6 0 0 0-6-6z"/><circle cx="10" cy="10" r="1" fill="currentColor"/><circle cx="14" cy="10" r="1" fill="currentColor"/></svg>Ghosting</span>
         <span class="stp" id="onionBefore"><span class="sl">Before</span><button data-d="-1">−</button><span class="n">2</span><button data-d="1">+</button></span>
         <span class="stp" id="onionAfter"><span class="sl">After</span><button data-d="-1">−</button><span class="n">2</span><button data-d="1">+</button></span></div>
       <div class="aid"><button class="tog" id="paperBtn" aria-label="Tracing paper"></button><span class="al">Tracing paper</span>
@@ -83,7 +84,7 @@
       <div class="wBox"><canvas id="wCurve" aria-label="Time warp curve: played frames across, video frames up"></canvas></div>
     </div>
     <div id="bot">
-      <div class="readout"><span class="cap" id="wCap" hidden>Time warp</span><span id="wInfo"></span><span class="sp"></span><span id="tc"></span><span id="fr">1 / 1</span></div>
+      <div class="readout"><span class="cap" id="wCap" hidden>Time warp</span><button class="wLen" id="wLen" hidden></button><span id="wInfo"></span><span class="sp"></span><span id="tc"></span><span id="fr">1 / 1</span></div>
       <div class="lane"><canvas id="scrub"></canvas><canvas id="drawLane" aria-label="Drawings: drag a bar's end to change how long it holds"></canvas></div>
     </div>
     <div id="wTop" hidden><button class="btn" id="wLeft" aria-label="Everything after the playhead a frame sooner"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6l-6 6 6 6"/></svg><span>Sooner</span></button><button class="btn" id="wKey"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l6 9-6 9-6-9z"/></svg>Key</button><button class="btn" id="wRight" aria-label="Everything after the playhead a frame later"><span>Later</span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6l6 6-6 6"/></svg></button></div>
@@ -149,6 +150,7 @@
   </div>
   <div class="expGrid">
     <button class="btn" id="copyFrame"><span class="big">Copy frame</span><span class="sub" id="copyFrameSub">With its frame number</span></button>
+    <button class="btn" id="exportFrames"><span class="big">Frames</span><span class="sub">PNG sequence (zip)</span></button>
   </div>
 </div></div>
 
