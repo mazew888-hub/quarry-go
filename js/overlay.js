@@ -5,18 +5,22 @@
 const byLower = (a, b) => a.toLowerCase().localeCompare(b.toLowerCase());
 const base = key => key.slice(key.lastIndexOf('/') + 1);
 
-export function view(snapshot, actions, applied) {
+// X likes can come from the X likes app instead of Quarry ([x]: its file's queue and how far it has carried
+// out this phone's actions). Then Keep, Skip and Undo are measured against the app, everything else against Quarry.
+export const X_OPS = new Set(['keep', 'skip', 'undo']);
+export function view(snapshot, actions, applied, x = null) {
   const s = snapshot || {};
-  const last = (applied && applied.last) || 0;
-  const failedN = new Map(((applied && applied.failed) || []).map(f => [f.n, f]));
+  const qLast = (applied && applied.last) || 0, xLast = x ? (x.last || 0) : qLast;
+  const failedN = new Map([...(((applied && applied.failed) || []).filter(f => !x || !X_OPS.has(f.op))), ...((x && x.failed) || [])].map(f => [f.n, f]));
   const items = ((s.library && s.library.items) || []).map(it => ({ ...it, tags: [...(it.tags || [])] }));
   const byKey = new Map(items.map(it => [it.key, it]));
-  const posts = (s.xqueue && s.xqueue.posts) || [];
+  const posts = x ? ((x.xqueue && x.xqueue.posts) || []) : ((s.xqueue && s.xqueue.posts) || []);
   const removed = new Set(), restored = [];
   const failed = [];
   let pending = 0;
 
-  for (const a of [...actions].sort((x, y) => x.n - y.n)) {
+  for (const a of [...actions].sort((p, q) => p.n - q.n)) {
+    const last = X_OPS.has(a.op) ? xLast : qLast;
     if (a.n <= last) {
       const f = failedN.get(a.n);
       if (f) failed.push({ n: a.n, op: a.op, reason: f.reason, action: a });
@@ -45,5 +49,6 @@ export function view(snapshot, actions, applied) {
   const counts = new Map();
   for (const it of items) for (const t of it.tags) counts.set(t, (counts.get(t) || 0) + 1);
   const tags = [...counts].map(([tag, n]) => ({ tag, n })).sort((a, b) => b.n - a.n || byLower(a.tag, b.tag));
-  return { items, folders: (s.folders && s.folders.folders) || [], tags, queue, pending, failed, status: s.status || null };
+  return { items, folders: (s.folders && s.folders.folders) || [], tags, queue, pending, failed, status: s.status || null,
+           xstatus: x ? (x.status || null) : null };
 }

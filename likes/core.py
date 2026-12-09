@@ -1,0 +1,246 @@
+"""X likes app: the sorting state, the phone file, the phone's choices and the ready list.
+
+Everything here is plain files, so it can be tested without X, Drive or a window.
+
+State (state.json in the app's data folder):
+  posts:   {tweet_id: post}. A post is what Quarry Go shows (id, url, author, author_name, text,
+           date, media), plus status (new | kept | skipped), seen (newer first) and decided (when).
+  applied: {phone: {last, failed, time}}, how far each phone's Keep / Skip / Undo is carried out.
+  x_checked: when likes were last fetched.
+
+In the Quarry Sync folder (on Google Drive):
+  phone/X likes for phone.json    written here: the likes to sort, and `applied`
+  phone/actions/*.json            written by Quarry Go: read here for keep / skip / undo only
+  ready/X likes.quarrylinks       written here: every keep, for Quarry to import (skips what it has)
+"""
+
+import hashlib
+import json
+import os
+import re
+import tempfile
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+VERSION = 1
+X_BUNDLE = "X likes for phone.json"
+READY_NAME = "X likes.quarrylinks"
+QUEUE_CAP = 500          # likes in the phone file at once (newest first); more come as these are sorted
+FAILED_WINDOW = 200
+X_OPS = ("keep", "skip", "undo")
+KNOWN_RUN_STOP = 40      # a fetch stops after this many posts in a row it had already seen
+
+
+def iso_now():
+    return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+
+
+def _dumps(obj):
+    return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+
+
+def write_text(path, text):
+    """Written whole or not at all (a half-written file on Drive would break the phone's read)."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".tmp-", suffix=path.suffix)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def read_json(path):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+
+
+# --------------------------------------------------------------------------- media, as Quarry Go wants it
+
+def phone_media(entries):
+    """{type photo|video|gif, url, poster} (+ url_phone, a smaller copy, on videos), from the fetch's media."""
+    out = []
+    for m in entries or []:
+        if not isinstance(m, dict) or not m.get("url"):
+            continue
+        t = (m.get("type") or "photo").lower()
+        t = "gif" if t in ("animated_gif", "gif") else "video" if t == "video" else "photo"
+        e = {"type": t, "url": m["url"], "poster": None if t == "photo" else (m.get("thumb") or None)}
+        if t != "photo" and m.get("url_phone") and m["url_phone"] != m["url"]:
+            e["url_phone"] = m["url_phone"]
+        out.append(e)
+    return out
+
+
+class Store:
+    def __init__(self, data_dir):
+        self.dir = Path(data_dir)
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.path = self.dir / "state.json"
+        s = read_json(self.path) or {}
+        self.posts = s.get("posts") or {}
+        self.applied = s.get("applied") or {}
+        self.x_checked = s.get("x_checked")
+        self._seq = s.get("seq") or 0
+        self.begin_look()
+
+    def save(self):
+        write_text(self.path, _dumps({"version": VERSION, "posts": self.posts, "applied": self.applied,
+                                      "x_checked": self.x_checked, "seq": self._seq}))
+
+    # ------------------------------------------------------------------ fetching
+
+    def begin_look(self):
+        """A new look at X: what it finds sorts before everything found earlier; within it, X's own order."""
+        top = max((p.get("seen") or 0 for p in self.posts.values()), default=0)
+        self._base, self._k = max(time.time() * 1000.0, top + 100000.0), 0
+
+    def add_post(self, p):
+        """One post from a fetch. Returns "new", or "known" when it was fetched before (whatever became of it)."""
+        tid = str(p["id"])
+        if tid in self.posts:
+            return "known"
+        self._seq += 1
+        self.posts[tid] = {"id": tid, "url": p.get("url") or f"https://x.com/{p.get('author') or 'i'}/status/{tid}",
+                           "author": p.get("author") or "", "author_name": p.get("author_name") or "",
+                           "text": p.get("text") or "", "date": p.get("date") or "",
+                           "media": phone_media(p.get("media")), "status": "new",
+                           "seen": self._base - self._k, "decided": None}
+        self._k += 1
+        return "new"
+
+    def queue(self):
+        """The likes still to sort, newest first."""
+        q = [p for p in self.posts.values() if p["status"] == "new"]
+        return sorted(q, key=lambda p: p["seen"], reverse=True)
+
+    def kept(self):
+        k = [p for p in self.posts.values() if p["status"] == "kept"]
+        return sorted(k, key=lambda p: p.get("decided") or "", reverse=True)
+
+    # ------------------------------------------------------------------ choices (phone or desk)
+
+    def apply(self, phone, actions):
+        """Carries out one phone's new Keep / Skip / Undo, in order (n above what's done). Anything else in
+        the file (tagging, moving) is Quarry's business and is left alone. Returns how many were done."""
+        if not re.fullmatch(r"[A-Za-z0-9_.\-]{1,64}", phone or ""):
+            return 0
+        a = self.applied.get(phone) or {"last": 0, "failed": [], "time": None}
+        last = int(a.get("last") or 0)
+        todo = {}
+        for x in actions:
+            try:
+                n = int(x.get("n"))
+            except (TypeError, ValueError, AttributeError):
+                continue
+            if n > last and n not in todo:
+                todo[n] = x
+        if not todo:
+            return 0
+        failed = [f for f in a.get("failed") or [] if isinstance(f, dict)]
+        done = 0
+        for n in sorted(todo):
+            x = todo[n]
+            op = x.get("op")
+            if op not in X_OPS:
+                continue
+            reason = self._do(x)
+            done += 1
+            if reason:
+                failed.append({"n": n, "op": op, "reason": reason})
+        last = max(last, max(todo))
+        failed = [f for f in failed if int(f.get("n") or 0) > last - FAILED_WINDOW]
+        self.applied[phone] = {"last": last, "failed": failed, "time": iso_now()}
+        return done
+
+    def _do(self, x):
+        tid = str(x.get("id") or "")
+        p = self.posts.get(tid)
+        if p is None and isinstance(x.get("post"), dict):  # sorted before this PC saw it (or after a reset)
+            self.add_post({**x["post"], "media": []})
+            p = self.posts[tid]
+            p["media"] = x["post"].get("media") or []
+        if p is None:
+            return "That post isn't in the list any more"
+        op = x.get("op")
+        if op == "keep":
+            p["status"], p["decided"] = "kept", iso_now()
+        elif op == "skip":
+            p["status"], p["decided"] = "skipped", iso_now()
+        elif op == "undo":
+            p["status"], p["decided"] = "new", None
+        return None
+
+    # ------------------------------------------------------------------ files out
+
+    def phone_file(self, machine=""):
+        """The phone's file: what's left to sort and how far each phone's choices are carried out. `sig`
+        comes first, so Quarry Go can tell from the first bytes that nothing changed."""
+        posts = [{k: p[k] for k in ("id", "url", "author", "author_name", "text", "date", "media")}
+                 for p in self.queue()[:QUEUE_CAP]]
+        body = {"xqueue": {"version": VERSION, "posts": posts}, "applied": self.applied, "x_checked": self.x_checked}
+        sig = hashlib.sha1(_dumps(body).encode("utf-8")).hexdigest()
+        return {"sig": sig, "kind": "x-likes", "version": VERSION, "written": iso_now(), "machine": machine, **body}
+
+    def ready_list(self):
+        """Every keep as one ready list (.quarrylinks). Quarry skips what its library already has, so the
+        same file, grown, can be imported again and again."""
+        items = []
+        for p in self.kept():
+            title = re.sub(r"\s+", " ", p.get("text") or "").strip()
+            items.append({"url": p["url"], "saved": p.get("decided") or "", "source": "X",
+                          "author": p.get("author") or "", "title": title[:120]})
+        return {"quarrylinks": 1, "made": iso_now(), "from": "X likes app", "items": items}
+
+
+def publish(store, sync_folder, machine=""):
+    """Writes the phone file and the ready list into Quarry Sync, only when they changed (Drive uploads
+    every write). Returns the phone file as written (or as it stands)."""
+    sync = Path(sync_folder)
+    pf = store.phone_file(machine)
+    path = sync / "phone" / X_BUNDLE
+    old = read_json(path)
+    if not old or old.get("sig") != pf["sig"]:
+        write_text(path, _dumps(pf))
+    else:
+        pf = old
+    rl = store.ready_list()
+    rpath = sync / "ready" / READY_NAME
+    old = read_json(rpath)
+    if not old or old.get("items") != rl["items"]:
+        write_text(rpath, json.dumps(rl, ensure_ascii=False, indent=1))
+    return pf
+
+
+def read_actions(sync_folder):
+    """{phone: [actions]} from Quarry Sync › phone › actions (the same files Quarry reads; only Keep / Skip /
+    Undo matter here). The phone comes from inside the file: a copy saved twice can be named "… 2.json"."""
+    out = {}
+    d = Path(sync_folder) / "phone" / "actions"
+    if not d.is_dir():
+        return out
+    for f in sorted(d.glob("*.json")):
+        data = read_json(f)
+        if not isinstance(data, dict) or not isinstance(data.get("actions"), list):
+            continue
+        phone = data.get("phone")
+        if not isinstance(phone, str) or not phone:
+            m = re.match(r"^(.+)-\d+(?:[ _(]+\d+\)?)?$", f.stem)
+            phone = m.group(1) if m else None
+        if phone:
+            out.setdefault(phone, []).extend(a for a in data["actions"] if isinstance(a, dict))
+    return out
+
+
+def take_phone_actions(store, sync_folder):
+    """Reads every phone's new choices. Returns how many were carried out."""
+    n = 0
+    for phone, actions in read_actions(sync_folder).items():
+        n += store.apply(phone, actions)
+    return n

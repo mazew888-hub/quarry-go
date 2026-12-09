@@ -35,7 +35,8 @@ export function createSort(root, { phone, drive, toast }) {
     </div>`;
   const $ = id => root.querySelector('#' + id);
   // Without a Drive sign-in, likes come in and decisions go out as files through the Files app.
-  const byFile = () => !(drive.configured && drive.configured() && drive.connected && drive.connected());
+  const desk = () => !!(phone.isDesk && phone.isDesk());
+  const byFile = () => !desk() && !(drive.configured && drive.configured() && drive.connected && drive.connected());
   const pick = () => $('soPick').click();
   $('soPick').onchange = async e => {
     const files = [...e.target.files]; e.target.value = '';
@@ -51,7 +52,7 @@ export function createSort(root, { phone, drive, toast }) {
     const out = phone.actionsFile(); if (!out) return;
     if (navigator.canShare && navigator.canShare({ files: [out.file] })) {
       toast('Tap Drive › Quarry Sync › phone › actions');
-      try { await navigator.share({ files: [out.file] }); await phone.markSent(out); toast('Sent: Quarry carries it out on your PC'); }
+      try { await navigator.share({ files: [out.file] }); await phone.markSent(out); toast('Sent: your PC picks it up'); }
       catch (err) { if (err.name !== 'AbortError') toast(err.message); }
     } else {
       const a = document.createElement('a'); a.href = URL.createObjectURL(out.file); a.download = out.file.name; a.click();
@@ -94,26 +95,28 @@ export function createSort(root, { phone, drive, toast }) {
 
   function render() {
     if (!root.classList.contains('show')) return;
-    const v = phone.current(), q = v.queue;
+    const v = phone.current(), q = v.queue, st = v.xstatus || v.status;
     $('soCount').textContent = q.length ? `${q.length} left` : '';
     $('soCount').hidden = !q.length;
     $('soUndo').disabled = !history.length;
     const file = byFile(), unsent = phone.unsentCount ? phone.unsentCount() : 0;
-    $('soBring').hidden = !file || !v.status; $('soRefresh').hidden = file;
+    $('soBring').hidden = !file || !st; $('soRefresh').hidden = file;
+    $('soRefresh').setAttribute('aria-label', desk() ? 'Get latest' : 'Refresh');
     $('soSend').hidden = !file || !unsent; $('soSendN').textContent = unsent; $('soSend').setAttribute('aria-label', `Send ${unsent}`);
     // how far through the pile: what's been sorted (and not sent yet, or this visit) against what's left
     const done = Math.max(unsent, history.length);
     $('soBar').style.width = (done + q.length ? Math.round(100 * done / (done + q.length)) : 0) + '%';
-    statusLine($('soStatus'), v, phone, { signedOut: !file && state === 'signedout', connect });
-    $('soStatus').style.visibility = file && !v.status ? 'hidden' : '';
-    if (file && !v.status) return message('Bring in your likes', `In Files, open Quarry Sync › phone and pick “${phone.BUNDLE || 'for phone.json'}”. Quarry on your PC keeps it up to date.`, { label: 'Bring in', run: pick });
-    if (file && !q.length && unsent) return message('All sorted', `Send your ${unsent} choices to Quarry: save the file in Quarry Sync › phone › actions.`, { label: `Send ${unsent}`, run: sendFile });
-    if (file && !q.length) return message('All sorted', `Bring in a newer file to see more. This one is from ${ago(v.status && v.status.written)}.`, { label: 'Bring in', run: pick });
+    statusLine($('soStatus'), v, phone, { signedOut: !file && !desk() && state === 'signedout', connect, x: true });
+    $('soStatus').style.visibility = file && !st ? 'hidden' : '';
+    if (desk() && !q.length) return message('All sorted', `Last looked for new likes ${ago(st && st.x_checked)}. The X likes app looks again at 8 am.`, { label: 'Get latest', run: getLatest });
+    if (file && !st) return message('Bring in your likes', `In Files, open Quarry Sync › phone and pick “${phone.X_BUNDLE || 'X likes for phone.json'}”. The X likes app on your PC keeps it up to date.`, { label: 'Bring in', run: pick });
+    if (file && !q.length && unsent) return message('All sorted', `Send your ${unsent} choices: save the file in Quarry Sync › phone › actions.`, { label: `Send ${unsent}`, run: sendFile });
+    if (file && !q.length) return message('All sorted', `Bring in a newer file to see more. This one is from ${ago(st && st.written)}.`, { label: 'Bring in', run: pick });
     if (state === 'notsetup') return message('Google sign-in isn’t set up yet', 'Sort needs a Google sign-in for Quarry Go first.');
     if (state === 'signedout' && !v.status) return message('Connect Google Drive', 'Sort reads the X likes Quarry finds on your PC, through your Quarry Sync folder.', { label: 'Connect Google Drive', run: connect });
     if (state === 'loading' && !v.status) return message('Loading…', 'Checking your Quarry Sync folder.');
     if (state === 'nofolder') return message('Nothing from Quarry yet', 'Quarry hasn’t made the phone folder yet. Open Quarry on your PC and sync.');
-    if (!q.length) return message('All sorted', `Quarry last looked for new likes ${ago(v.status && v.status.x_checked)}.`);
+    if (!q.length) return message('All sorted', `Last looked for new likes ${ago(st && st.x_checked)}.`);
     const post = q[0], next = q[1];
     if (post.id !== shownId) { mediaIx = 0; shownId = post.id; }
     // A background refresh mustn't rebuild the card under a finger or restart its video.
@@ -295,7 +298,14 @@ export function createSort(root, { phone, drive, toast }) {
   $('soSkip').onclick = () => { const q = phone.current().queue; if (q[0]) skip(q[0]); };
   $('soUndo').onclick = async () => { const post = history.pop(); if (post) { Feel.tap(); Feel.sound('mouse'); stageKey = ''; await phone.act({ op: 'undo', id: post.id, post }); render(); } };
 
+  async function getLatest() {
+    $('soRefresh').classList.add('spin');
+    try { const r = await phone.deskFetch(); await phone.deskLoad(); toast(r.new ? `${r.new} new to sort` : 'Nothing new on X'); }
+    catch (err) { toast(err.message); }
+    finally { $('soRefresh').classList.remove('spin'); stageKey = ''; render(); }
+  }
   async function reload() {
+    if (desk()) { try { await phone.deskLoad(); state = 'ok'; } catch (err) { toast(err.message); } stageKey = ''; render(); return; }
     if (byFile()) { if (phone.fileReady) await phone.fileReady(); state = 'file'; stageKey = ''; render(); return; }
     $('soRefresh').classList.add('spin');
     try {
@@ -305,9 +315,18 @@ export function createSort(root, { phone, drive, toast }) {
       stageKey = ''; render();
     } finally { $('soRefresh').classList.remove('spin'); }
   }
-  $('soRefresh').onclick = reload;
+  $('soRefresh').onclick = () => desk() ? getLatest() : reload();
   pullToRefresh(root, null, reload);
 
+  // At the desk: → keeps, ← skips, Ctrl+Z (or Backspace) undoes
+  const onKey = e => {
+    if (!root.classList.contains('show') || !desk() || e.target.closest('input,textarea')) return;
+    const q = phone.current().queue;
+    if (e.key === 'ArrowRight' && q[0]) { e.preventDefault(); keep(q[0]); }
+    else if (e.key === 'ArrowLeft' && q[0]) { e.preventDefault(); skip(q[0]); }
+    else if ((e.key === 'z' && (e.ctrlKey || e.metaKey)) || e.key === 'Backspace') { e.preventDefault(); $('soUndo').click(); }
+  };
+  addEventListener('keydown', onKey);
   const off = phone.onChange(render);
   return {
     async open() {
@@ -315,6 +334,6 @@ export function createSort(root, { phone, drive, toast }) {
       await reload();
     },
     close() { root.classList.remove('show'); for (const v of root.querySelectorAll('video')) v.pause(); },
-    destroy() { off(); },
+    destroy() { off(); removeEventListener('keydown', onKey); },
   };
 }

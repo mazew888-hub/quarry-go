@@ -2,9 +2,17 @@
 // kept on the phone, and the queue of things done here, sent to phone/actions/ when online.
 import * as G from './drive.js';
 import * as S from './store.js';
-import { view } from './overlay.js';
+import { view, X_OPS } from './overlay.js';
 
 let snap = null, applied = { last: 0, failed: [] }, appliedOk = { last: 0 }, actions = [], folder = null, thumbIds = null;
+// From the X likes app (its own file, "X likes for phone.json"): the likes to sort, and how far it has
+// carried out this phone's Keep / Skip / Undo. While there's none, X likes come from Quarry as before.
+let snapX = null, appliedX = { last: 0, failed: [] }, appliedXOk = { last: 0 };
+export const X_BUNDLE = 'X likes for phone.json';
+// At the desk (the X likes app's own window): likes come straight from the app, and choices go straight back.
+let desk = null;
+export function setDesk(base) { desk = base; }
+export const isDesk = () => !!desk;
 let loaded = null;
 const listeners = new Set();
 const emit = () => { for (const f of listeners) try { f(); } catch {} };
@@ -14,6 +22,8 @@ export function init() {
   if (!loaded) loaded = (async () => {
     snap = await S.kvGet('snap'); applied = (await S.kvGet('applied')) || { last: 0, failed: [] };
     appliedOk = (await S.kvGet('appliedOk')) || { last: 0 };
+    snapX = await S.kvGet('snapX'); appliedX = (await S.kvGet('appliedX')) || { last: 0, failed: [] };
+    appliedXOk = (await S.kvGet('appliedXOk')) || { last: 0 };
     actions = await S.actionsAll(); thumbIds = await S.kvGet('thumbIds');
   })();
   return loaded;
@@ -61,14 +71,21 @@ export async function refresh() {
 
 // Quarry writes applied/ at the start of a sync and the snapshot at the end: only once the snapshot
 // is at least as new as applied/ are those actions really in it, and can be let go here.
+// With the X likes app in charge of likes, Keep / Skip / Undo are let go by its file instead, the same way.
+const isX = a => !!snapX && X_OPS.has(a.op);
 async function settle() {
   const written = snap && snap.status && snap.status.written;
   if (!applied.time || (written && written >= applied.time)) {
     appliedOk = { last: applied.last }; await S.kvSet('appliedOk', appliedOk);
-    const failedN = new Set(applied.failed.map(f => f.n));
-    for (const a of actions.filter(a => a.n <= applied.last && !failedN.has(a.n))) await S.actionDel(a.n);
-    actions = actions.filter(a => a.n > applied.last || failedN.has(a.n));
   }
+  if (snapX) {
+    const xw = snapX.status && snapX.status.written;
+    if (!appliedX.time || (xw && xw >= appliedX.time)) { appliedXOk = { last: appliedX.last }; await S.kvSet('appliedXOk', appliedXOk); }
+  }
+  const failedN = new Set([...applied.failed.filter(f => !snapX || !X_OPS.has(f.op)), ...(appliedX.failed || [])].map(f => f.n));
+  const done = a => !failedN.has(a.n) && (isX(a) ? a.n <= appliedXOk.last : a.n <= appliedOk.last);
+  for (const a of actions.filter(done)) await S.actionDel(a.n);
+  actions = actions.filter(a => !done(a));
 }
 
 // ---------- By file, through the iPhone Files app (Quarry Go isn't signed in to Drive):
@@ -81,6 +98,7 @@ export function readParts(named) {   // [{name, json}] → the snapshot's parts,
   for (const { name, json } of named) {
     if (!json || typeof json !== 'object') continue;
     if (json.kind === 'quarry-phone') { for (const k of [...PARTS, 'applied', 'thumbs']) if (json[k]) got[k] = json[k]; continue; }
+    if (json.kind === 'x-likes') { got.xfile = json; continue; }
     const n = name.replace(/\.json$/i, '').replace(/[ -]\(?\d+\)?$/, '').toLowerCase();
     if (PARTS.includes(n)) got[n] = json;
     else if (typeof json.last === 'number' && Array.isArray(json.failed)) got.appliedOne = json;
@@ -92,14 +110,17 @@ export async function bringIn(files) {
   // Quarry puts a fingerprint ("sig") of the bundle's contents in its first few hundred bytes: the same
   // sig as last time means nothing changed, so the big file needn't be read again
   if (files.length === 1) {
-    const m = (await files[0].slice(0, 600).text()).match(/"sig"\s*:\s*"([0-9a-f]{16,64})"/);
+    const head = await files[0].slice(0, 600).text(), m = head.match(/"sig"\s*:\s*"([0-9a-f]{16,64})"/);
     if (m && snap && m[1] === (await S.kvGet('bundleSig2'))) { await settle(); emit(); return { ...snap.status, same: true }; }
+    if (m && snapX && /"kind"\s*:\s*"x-likes"/.test(head) && m[1] === snapX.sig) { await settle(); emit(); return { ...snapX.status, same: true }; }
   }
   const named = [];
   for (const f of files) { try { named.push({ name: f.name, json: JSON.parse(await f.text()) }); } catch {} }
   const got = readParts(named);
+  if (got.xfile) await takeX(got.xfile);
+  if (got.xfile && !got.status) { await settle(); emit(); return snapX.status; }
   const sig = (named.find(n => n.json && n.json.kind === 'quarry-phone') || {}).json?.sig || null;
-  if (!got.status) throw new Error(`That isn't the file from Quarry. Pick "${BUNDLE}" in Quarry Sync › phone.`);
+  if (!got.status) throw new Error(`That isn't a file for Quarry Go. Pick "${X_BUNDLE}" or "${BUNDLE}" in Quarry Sync › phone.`);
   snap = { status: got.status, library: got.library || snap?.library || { items: [] }, folders: got.folders || snap?.folders || null,
            tags: got.tags || snap?.tags || null, xqueue: got.xqueue || { posts: [] } };
   await S.kvSet('snap', snap);
@@ -109,6 +130,28 @@ export async function bringIn(files) {
   await S.kvSet('bundleSig2', sig);
   await settle(); emit();
   return snap.status;
+}
+// The X likes app's file: the queue, and how far it has carried out this phone's choices.
+async function takeX(f) {
+  snapX = { status: { written: f.written || null, x_checked: f.x_checked || null, machine: f.machine || '' },
+            xqueue: f.xqueue || { posts: [] }, sig: f.sig || null };
+  await S.kvSet('snapX', snapX);
+  const a = f.applied && f.applied[await phoneId()];
+  if (a) { appliedX = { last: a.last || 0, failed: a.failed || [], time: a.time || null }; await S.kvSet('appliedX', appliedX); }
+}
+// At the desk: the app's file straight from the app.
+export async function deskLoad() {
+  await init();
+  const r = await fetch(desk + '/api/xlikes?phone=' + encodeURIComponent(await phoneId()), { cache: 'no-store' });
+  if (!r.ok) throw new Error('The X likes app didn\'t answer');
+  await takeX(await r.json()); await settle(); emit();
+  return snapX.status;
+}
+export async function deskFetch() {
+  const r = await fetch(desk + '/api/fetch', { method: 'POST' });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'Getting the latest likes failed');
+  return j;
 }
 // What hasn't gone to Quarry yet, as the file to save (built ahead, so Share opens straight from a tap).
 let seqNow = null;
@@ -134,7 +177,7 @@ export async function act(a) {
   await S.kvSet('nextN', n + 1);
   const rec = { ...a, n, sent: false };
   await S.actionPut(rec); actions.push(rec); emit();
-  send().catch(() => {});
+  if (desk) deskSend().catch(() => {}); else send().catch(() => {});
   return n;
 }
 
@@ -160,7 +203,25 @@ async function sendNow() {
   emit();
 }
 
-export function current() { return view(snap, actions, { last: appliedOk.last, failed: applied.failed }); }
+// At the desk every choice goes straight to the app, which answers with its file as it now stands.
+let deskChain = Promise.resolve();
+function deskSend() {
+  const run = deskChain.catch(() => {}).then(async () => {
+    const unsent = actions.filter(a => !a.sent); if (!unsent.length) return;
+    const phone = await phoneId();
+    const r = await fetch(desk + '/api/actions', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ version: 1, phone, actions: unsent.map(({ sent, ...x }) => x) }) });
+    if (!r.ok) throw new Error('The X likes app didn\'t take that');
+    for (const a of unsent) { a.sent = true; await S.actionPut(a); }
+    await takeX(await r.json()); await settle(); emit();
+  });
+  deskChain = run; return run;
+}
+
+export function current() {
+  return view(snap, actions, { last: appliedOk.last, failed: applied.failed },
+    snapX ? { xqueue: snapX.xqueue, last: appliedXOk.last, failed: appliedX.failed, status: snapX.status } : null);
+}
 
 export async function drop(n) { await S.actionDel(n); actions = actions.filter(a => a.n !== n); emit(); }
 export async function retry(n) {

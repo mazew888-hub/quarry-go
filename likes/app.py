@@ -1,0 +1,353 @@
+"""X likes: a small personal app that takes over X likes from Quarry.
+
+- Sits in the tray. Looks for new likes once a day (8 am; on start if the PC was off then) and on Get latest.
+- Its window is Quarry Go's own Sort screen (served from here, ?desk=1), so sorting at the desk feels the same.
+- Swaps files with Quarry Go through Quarry Sync on Google Drive: writes "phone/X likes for phone.json",
+  reads Keep / Skip / Undo from "phone/actions".
+- Every keep goes into "ready/X likes.quarrylinks", which Quarry imports (skipping what it already has).
+
+Run: X likes.exe (built by GitHub Actions), or `python app.py` with the quarry-go folder next to likes/.
+"""
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import traceback
+import webbrowser
+from datetime import datetime, timedelta
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+if len(sys.argv) > 1 and sys.argv[1] == "--gallery-dl":   # the fetch's child process (see xfetch.py)
+    import xfetch
+    sys.exit(xfetch.run_gallery_dl(sys.argv[2:]))
+
+import core
+import xfetch
+
+APP = "X likes"
+PORT = 47321          # fixed: the window's saved state (which phone it is, unsent choices) belongs to this address
+DATA = Path(os.environ.get("XLIKES_DATA") or Path(os.environ.get("APPDATA") or Path.home() / ".config") / APP)
+WEB = Path(getattr(sys, "_MEIPASS", "")) / "web" if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
+CHECK_ACTIONS_EVERY = 60  # seconds between looks at Quarry Sync for the phone's choices
+
+DEFAULTS = {"x_user": "", "cookies_file": "", "cookies_browser": "", "sync_folder": "", "fetch_time": "08:00",
+            "machine": socket.gethostname()}
+
+
+def log(msg):
+    try:
+        DATA.mkdir(parents=True, exist_ok=True)
+        with open(DATA / "log.txt", "a", encoding="utf-8") as f:
+            f.write(f"{datetime.now():%Y-%m-%d %H:%M:%S}  {msg}\n")
+    except OSError:
+        pass
+
+
+def quarry_settings():
+    """What desktop Quarry already knows (X username, login, Quarry Sync), to start from."""
+    base = Path(os.environ.get("APPDATA") or Path.home() / ".config")
+    for d in (base / "Quarry" / "library", base / "Sketchbook" / "library"):
+        s = core.read_json(d / "settings.json")
+        if isinstance(s, dict):
+            out = {"x_user": s.get("x_user") or ""}
+            if s.get("cookies_browser") == "cookies.txt file":
+                out["cookies_file"] = s.get("cookies_file") or ""
+            elif s.get("cookies_browser") not in (None, "", "none"):
+                out["cookies_browser"] = s["cookies_browser"]
+            sf = (s.get("sync_folder") or "").strip()
+            if sf:
+                out["sync_folder"] = sf if Path(sf).name == "Quarry Sync" else str(Path(sf) / "Quarry Sync")
+            return out
+    return {}
+
+
+class App:
+    def __init__(self):
+        DATA.mkdir(parents=True, exist_ok=True)
+        self.cfg_path = DATA / "config.json"
+        cfg = core.read_json(self.cfg_path)
+        if not isinstance(cfg, dict):
+            cfg = {**DEFAULTS, **quarry_settings()}
+            core.write_text(self.cfg_path, json.dumps(cfg, indent=1))
+        self.cfg = {**DEFAULTS, **cfg}
+        self.store = core.Store(DATA)
+        self.lock = threading.RLock()
+        self.fetching = threading.Lock()
+        self.last_auto = (core.read_json(DATA / "auto.json") or {}).get("day")
+        self.status = ""
+
+    # ------------------------------------------------------------------ settings
+    def save_cfg(self, new):
+        with self.lock:
+            for k in DEFAULTS:
+                if k in new and isinstance(new[k], str):
+                    self.cfg[k] = new[k].strip().strip('"')
+            core.write_text(self.cfg_path, json.dumps(self.cfg, indent=1))
+
+    def ready(self):
+        problems = []
+        if not xfetch.x_user_name(self.cfg.get("x_user")):
+            problems.append("your X username")
+        if not xfetch.cookie_args(self.cfg):
+            problems.append("your X login (cookies.txt)")
+        if not self.sync_ok():
+            problems.append("the Quarry Sync folder")
+        return problems
+
+    def sync_ok(self):
+        sf = self.cfg.get("sync_folder") or ""
+        return bool(sf) and Path(sf).is_dir()
+
+    # ------------------------------------------------------------------ the work
+    def publish(self):
+        with self.lock:
+            self.store.save()
+            if self.sync_ok():
+                return core.publish(self.store, self.cfg["sync_folder"], self.cfg.get("machine") or "")
+            return self.store.phone_file(self.cfg.get("machine") or "")
+
+    def take_phone(self):
+        if not self.sync_ok():
+            return 0
+        with self.lock:
+            n = core.take_phone_actions(self.store, self.cfg["sync_folder"])
+            if n:
+                self.publish()
+                log(f"carried out {n} choices from the phone")
+            return n
+
+    def fetch(self):
+        """Looks for new likes. One at a time: a second Get latest while one runs waits for it."""
+        with self.fetching:
+            self.status = "Looking for new likes…"
+            try:
+                with self.lock:
+                    cfg = dict(self.cfg)
+                found = xfetch.fetch(self.store, cfg, known_stop=core.KNOWN_RUN_STOP)
+                with self.lock:
+                    self.store.x_checked = core.iso_now()
+                self.publish()
+                log(f"fetch: {found['new']} new of {found['posts']} looked at"
+                    + (f"; errors: {found['errors'][:3]}" if found["errors"] else ""))
+                if not found["posts"] and found["errors"]:
+                    raise RuntimeError("X didn't answer: " + found["errors"][0][:200])
+                return found
+            finally:
+                self.status = ""
+
+    def daily(self):
+        """Once a day at fetch_time; if the PC was off (or asleep) then, as soon as it's back."""
+        now = datetime.now()
+        try:
+            hh, mm = (int(x) for x in (self.cfg.get("fetch_time") or "08:00").split(":"))
+        except ValueError:
+            hh, mm = 8, 0
+        due = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+        day = now.strftime("%Y-%m-%d")
+        if now >= due and self.last_auto != day and not self.ready():
+            self.last_auto = day
+            core.write_text(DATA / "auto.json", json.dumps({"day": day}))
+            try:
+                self.fetch()
+            except Exception as e:  # noqa: BLE001
+                log(f"daily fetch failed: {e}")
+
+    def loop(self):
+        last_take = 0
+        while True:
+            try:
+                if time.time() - last_take > CHECK_ACTIONS_EVERY:
+                    last_take = time.time()
+                    self.take_phone()
+                self.daily()
+            except Exception:  # noqa: BLE001 - keep going whatever happens
+                log("loop: " + traceback.format_exc()[-800:])
+            time.sleep(20)
+
+
+# --------------------------------------------------------------------------- the local web server
+
+def make_handler(app):
+    class H(SimpleHTTPRequestHandler):
+        def __init__(self, *a, **k):
+            super().__init__(*a, directory=str(WEB), **k)
+
+        def log_message(self, *a):
+            pass
+
+        def end_headers(self):
+            self.send_header("Cache-Control", "no-store")
+            super().end_headers()
+
+        def _json(self, obj, code=200):
+            body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _body(self):
+            n = int(self.headers.get("Content-Length") or 0)
+            try:
+                return json.loads(self.rfile.read(n) or b"{}")
+            except ValueError:
+                return {}
+
+        def do_GET(self):
+            u = urlparse(self.path)
+            if u.path == "/api/xlikes":
+                app.take_phone()
+                return self._json(app.publish())
+            if u.path == "/api/config":
+                return self._json({"config": app.cfg, "missing": app.ready(), "status": app.status,
+                                   "x_checked": app.store.x_checked, "left": len(app.store.queue()),
+                                   "kept": len(app.store.kept())})
+            if u.path in ("/settings", "/settings.html"):
+                return self._page(SETTINGS_HTML)
+            return super().do_GET()
+
+        def do_POST(self):
+            u = urlparse(self.path)
+            try:
+                if u.path == "/api/actions":
+                    b = self._body()
+                    with app.lock:
+                        app.store.apply(str(b.get("phone") or ""), [a for a in b.get("actions") or [] if isinstance(a, dict)])
+                        pf = app.publish()
+                    return self._json(pf)
+                if u.path == "/api/fetch":
+                    missing = app.ready()
+                    if missing:
+                        return self._json({"error": "First set up " + " and ".join(missing) + ": tray icon › Settings."}, 400)
+                    return self._json(app.fetch())
+                if u.path == "/api/config":
+                    app.save_cfg(self._body())
+                    app.publish()
+                    return self._json({"config": app.cfg, "missing": app.ready()})
+            except Exception as e:  # noqa: BLE001
+                log("api: " + traceback.format_exc()[-800:])
+                return self._json({"error": str(e)}, 500)
+            self.send_error(404)
+
+        def _page(self, html):
+            body = html.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+    return H
+
+
+SETTINGS_HTML = """<!doctype html><meta charset="utf-8"><title>X likes · Settings</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{margin:0;background:#1e2024;color:#e8e6e3;font:15px/1.45 system-ui,Segoe UI,sans-serif;display:grid;place-items:center;min-height:100vh}
+main{width:min(520px,92vw);padding:28px;border-radius:22px;background:#1e2024;box-shadow:8px 8px 18px #131417,-6px -6px 16px #2a2d33}
+h1{margin:0 0 4px;font-size:22px} p{margin:0 0 18px;color:#9a9ca3;font-size:13px}
+label{display:block;margin:14px 0 6px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#9a9ca3}
+input{width:100%;box-sizing:border-box;height:42px;border:0;border-radius:12px;padding:0 14px;background:#191b1f;color:#e8e6e3;font:15px system-ui;box-shadow:inset 3px 3px 7px #121316,inset -3px -3px 7px #26292e}
+small{display:block;margin-top:5px;color:#7c7f86;font-size:12px}
+button{margin-top:22px;width:100%;height:46px;border:0;border-radius:14px;background:#e5484d;color:#fff;font:600 15px system-ui;cursor:pointer}
+#msg{margin-top:12px;font-size:13px;color:#f5d153;min-height:1em}
+</style>
+<main><h1>X likes</h1><p>Filled in from desktop Quarry where it could be.</p>
+<label>X username</label><input id="x_user" placeholder="asher_harman">
+<label>X login: cookies.txt file</label><input id="cookies_file" placeholder="C:\\Users\\you\\Documents\\x cookies.txt"><small>The same file Quarry used (Settings › Logins). Paste its path; Explorer's "Copy as path" is fine.</small>
+<label>Quarry Sync folder</label><input id="sync_folder" placeholder="G:\\My Drive\\Quarry Sync"><small>The folder on Google Drive that Quarry Go saves into.</small>
+<label>Look for new likes every day at</label><input id="fetch_time" placeholder="08:00">
+<button id="save">Save</button><div id="msg"></div></main>
+<script>
+const F=['x_user','cookies_file','sync_folder','fetch_time'];
+const show=j=>{for(const k of F)document.getElementById(k).value=j.config[k]||'';
+ document.getElementById('msg').textContent=j.missing.length?'Still needed: '+j.missing.join(', '):'All set. Sorting opens from the tray icon.';};
+fetch('/api/config').then(r=>r.json()).then(show);
+document.getElementById('save').onclick=async()=>{const b={};for(const k of F)b[k]=document.getElementById(k).value;
+ show(await (await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)})).json());};
+</script>"""
+
+
+# --------------------------------------------------------------------------- window and tray
+
+def edge():
+    for base in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles"), os.environ.get("LOCALAPPDATA")):
+        if base:
+            p = Path(base) / "Microsoft" / "Edge" / "Application" / "msedge.exe"
+            if p.is_file():
+                return str(p)
+    return shutil.which("msedge") or shutil.which("chrome") or shutil.which("google-chrome")
+
+
+def open_window(path="/?desk=1#/sort"):
+    url = f"http://127.0.0.1:{PORT}{path}"
+    b = edge()
+    if b:
+        # its own profile: Quarry Go's saved state stays put, and it never touches your normal browsing
+        subprocess.Popen([b, f"--app={url}", f"--user-data-dir={DATA / 'window'}", "--window-size=520,940",
+                          "--autoplay-policy=no-user-gesture-required", "--no-first-run"],
+                         creationflags=xfetch.NO_WINDOW)
+    else:
+        webbrowser.open(url)
+
+
+def tray(app):
+    try:
+        import pystray
+        from PIL import Image, ImageDraw
+    except ImportError:
+        log("no tray (pystray missing): running without an icon")
+        while True:
+            time.sleep(3600)
+    img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle((4, 4, 60, 60), 14, fill=(229, 72, 77, 255))
+    d.line((20, 20, 44, 44), fill="white", width=7)
+    d.line((44, 20, 20, 44), fill="white", width=7)
+
+    def latest(icon, _item):
+        def run():
+            try:
+                f = app.fetch()
+                icon.notify(f"{f['new']} new to sort" if f["new"] else "Nothing new on X", APP)
+            except Exception as e:  # noqa: BLE001
+                icon.notify(str(e)[:200], APP)
+        threading.Thread(target=run, daemon=True).start()
+
+    menu = pystray.Menu(
+        pystray.MenuItem("Sort likes", lambda i, _: open_window(), default=True),
+        pystray.MenuItem("Get latest", latest),
+        pystray.MenuItem("Settings", lambda i, _: open_window("/settings")),
+        pystray.MenuItem("Open the ready list folder", lambda i, _: os.startfile(str(Path(app.cfg["sync_folder"]) / "ready"))
+                         if app.sync_ok() and hasattr(os, "startfile") else None),
+        pystray.MenuItem("Quit", lambda i, _: (i.stop(), os._exit(0))))
+    pystray.Icon("xlikes", img, APP, menu).run()
+
+
+def main():
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", PORT), None)
+    except OSError:
+        open_window()   # already running: just show it
+        return
+    app = App()
+    server.RequestHandlerClass = make_handler(app)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=app.loop, daemon=True).start()
+    log("started")
+    if "--no-window" not in sys.argv:
+        open_window("/settings" if app.ready() else "/?desk=1#/sort")
+    if "--headless" in sys.argv:
+        while True:
+            time.sleep(3600)
+    tray(app)
+
+
+if __name__ == "__main__":
+    main()

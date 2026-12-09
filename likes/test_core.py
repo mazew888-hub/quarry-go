@@ -1,0 +1,115 @@
+"""X likes app: sorting state, phone file, phone choices, ready list, fetch parsing. Run: python -m pytest likes -q"""
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+import core  # noqa: E402
+import xfetch  # noqa: E402
+
+
+def post(i, **k):
+    return {"id": str(i), "author": "artist", "author_name": "An Artist", "text": f"post {i}", "date": "2026-12-01",
+            "media": [{"url": f"https://pbs.twimg.com/media/{i}.jpg", "type": "photo", "w": 10, "h": 10}], **k}
+
+
+def line(tid, url, typ="photo", author="artist", phone=""):
+    return "\t".join(["XQ", url, str(tid), "0", typ, "100", "200", author, json.dumps("An Artist"), "2026-12-01",
+                      json.dumps(f"text {tid}"), phone])
+
+
+def test_queue_newest_first_and_known(tmp_path):
+    s = core.Store(tmp_path)
+    assert s.add_post(post(1)) == "new" and s.add_post(post(2)) == "new" and s.add_post(post(1)) == "known"
+    assert [p["id"] for p in s.queue()] == ["1", "2"]   # fetched in X's order: newest like first
+
+
+def test_apply_keep_skip_undo_and_leaves_quarrys_ops(tmp_path):
+    s = core.Store(tmp_path)
+    for i in (1, 2, 3):
+        s.add_post(post(i))
+    acts = [{"n": 1, "op": "keep", "id": "1"}, {"n": 2, "op": "tag", "key": "a.jpg", "add": ["x"]},
+            {"n": 3, "op": "skip", "id": "2"}, {"n": 4, "op": "keep", "id": "3"}, {"n": 5, "op": "undo", "id": "3"}]
+    assert s.apply("p-1", acts) == 4
+    assert [p["status"] for p in (s.posts["1"], s.posts["2"], s.posts["3"])] == ["kept", "skipped", "new"]
+    assert s.applied["p-1"]["last"] == 5
+    assert s.apply("p-1", acts) == 0                       # the same file again: nothing twice
+    assert s.apply("../evil", acts) == 0                   # a phone name that isn't one
+
+
+def test_unknown_post_comes_from_the_action(tmp_path):
+    s = core.Store(tmp_path)
+    s.apply("p-1", [{"n": 1, "op": "keep", "id": "9", "post": post(9, url="https://x.com/artist/status/9")}])
+    assert s.posts["9"]["status"] == "kept" and s.posts["9"]["url"].endswith("/9")
+
+
+def test_publish_writes_only_on_change_and_survives_restart(tmp_path):
+    sync = tmp_path / "Quarry Sync"
+    s = core.Store(tmp_path / "data")
+    s.add_post(post(1)); s.add_post(post(2))
+    pf = core.publish(s, sync)
+    f = sync / "phone" / core.X_BUNDLE
+    assert pf["kind"] == "x-likes" and [p["id"] for p in pf["xqueue"]["posts"]] == ["1", "2"]
+    assert f.read_text(encoding="utf-8").startswith('{"sig":')   # Quarry Go checks the first bytes
+    mtime = f.stat().st_mtime_ns
+    core.publish(s, sync)
+    assert f.stat().st_mtime_ns == mtime                         # unchanged: not written again
+    s.apply("p-1", [{"n": 1, "op": "keep", "id": "2"}]); s.save()
+    pf = core.publish(s, sync)
+    assert [p["id"] for p in pf["xqueue"]["posts"]] == ["1"] and pf["applied"]["p-1"]["last"] == 1
+    rl = json.loads((sync / "ready" / core.READY_NAME).read_text(encoding="utf-8"))
+    assert rl["quarrylinks"] == 1 and [i["url"] for i in rl["items"]] == ["https://x.com/artist/status/2"]
+    again = core.Store(tmp_path / "data")
+    assert again.posts["2"]["status"] == "kept"
+
+
+def test_read_actions_from_quarry_sync(tmp_path):
+    d = tmp_path / "phone" / "actions"; d.mkdir(parents=True)
+    (d / "p-a-00000001.json").write_text(json.dumps({"phone": "p-a", "actions": [{"n": 1, "op": "keep", "id": "1"}]}))
+    (d / "p-a-00000001 2.json").write_text(json.dumps({"actions": [{"n": 2, "op": "skip", "id": "2"}]}))
+    (d / "junk.json").write_text("not json")
+    got = core.read_actions(tmp_path)
+    assert sorted(a["n"] for a in got["p-a"]) == [1, 2]
+    s = core.Store(tmp_path / "data"); s.add_post(post(1)); s.add_post(post(2))
+    assert core.take_phone_actions(s, tmp_path) == 2 and s.posts["2"]["status"] == "skipped"
+
+
+def test_parse_and_group_lines():
+    lines = [line(5, "https://video.twimg.com/a.mp4", "video", phone="https://video.twimg.com/a_480.mp4"),
+             line(5, "https://pbs.twimg.com/a.jpg", "preview"), "some warning", line(4, "https://pbs.twimg.com/b.jpg")]
+    ps = xfetch.posts_from_lines(lines)
+    assert [p["id"] for p in ps] == ["5", "4"]
+    v = ps[0]["media"][0]
+    assert v["thumb"] == "https://pbs.twimg.com/a.jpg" and v["url_phone"].endswith("_480.mp4")
+    m = core.phone_media(ps[0]["media"])
+    assert m == [{"type": "video", "url": "https://video.twimg.com/a.mp4", "poster": "https://pbs.twimg.com/a.jpg",
+                  "url_phone": "https://video.twimg.com/a_480.mp4"}]
+
+
+def test_fetch_stops_once_caught_up(tmp_path):
+    s = core.Store(tmp_path)
+    for i in range(10, 0, -1):
+        s.add_post(post(i))
+    seen = []
+
+    def run(cmd, on):
+        assert "--gallery-dl" in cmd and cmd[-1] == "https://x.com/asher_harman/likes"
+        for tid in [12, 11] + list(range(10, 0, -1)):
+            seen.append(tid)
+            if on(line(tid, f"https://pbs.twimg.com/{tid}.jpg")):
+                return
+    cookie = tmp_path / "c.txt"; cookie.write_text("x")
+    got = xfetch.fetch(s, {"x_user": "@asher_harman", "cookies_file": str(cookie)}, known_stop=3, run=run)
+    assert got["new"] == 2 and len(seen) == 6       # 2 new, then 3 known in a row and the next one stops it
+    assert [p["id"] for p in s.queue()][:2] == ["12", "11"]
+
+
+def test_fetch_needs_setup(tmp_path):
+    s = core.Store(tmp_path)
+    for cfg, msg in (({}, "username"), ({"x_user": "a"}, "login")):
+        try:
+            xfetch.fetch(s, cfg)
+        except RuntimeError as e:
+            assert msg in str(e)
+        else:
+            raise AssertionError("should need setup")

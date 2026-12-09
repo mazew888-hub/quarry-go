@@ -46,3 +46,30 @@ def test_same_bundle_twice_is_skipped(page):
     bring(page, body); page.wait_for_function("document.getElementById('toast').textContent.includes('Already up to date')", timeout=8000)
     body2 = {**body, 'sig': 'b' * 40}; body2['xqueue'] = {'posts': BUNDLE['xqueue']['posts'][:1]}
     bring(page, body2); page.wait_for_function("/1 left/.test(document.getElementById('soCount').textContent)", timeout=8000)
+
+# ---------- likes from the X likes app ("X likes for phone.json"), Dec 2026
+def xfile(posts, applied=None, sig='c' * 40):
+    return {'sig': sig, 'kind': 'x-likes', 'version': 1, 'written': '2026-12-08T09:00:00-08:00', 'machine': 'PC',
+            'x_checked': '2026-12-08T08:00:00-08:00', 'xqueue': {'version': 1, 'posts': posts}, 'applied': applied or {}}
+
+def test_x_likes_file_is_the_queue(page):
+    go(page); bring(page, xfile(BUNDLE['xqueue']['posts']), 'X likes for phone.json')
+    page.wait_for_function("/2 left/.test(document.getElementById('soCount').textContent)", timeout=8000)
+    assert 'Likes from the X app' in page.inner_text('#soStatus')
+    # Quarry's own file (X sorting off there: no likes in it) doesn't empty the queue
+    bring(page, {**BUNDLE, 'xqueue': {'posts': []}})
+    page.wait_for_timeout(400); assert '2 left' in page.inner_text('#soCount')
+    page.click('#soKeep'); page.wait_for_selector('#soSend[aria-label="Send 1"]')
+    with page.expect_download() as d: page.click('#soSend')
+    body = json.loads(open(d.value.path()).read())
+    assert body['actions'][0]['op'] == 'keep' and body['actions'][0]['id'] == '101'
+    phone = body['phone']
+    # Quarry says it carried out n=1 (it reads every action, and leaves likes alone now): the keep stays
+    # pending until the X app's file says so
+    bring(page, {**BUNDLE, 'xqueue': {'posts': []}, 'applied': {phone: {'last': 1, 'failed': [{'n': 1, 'op': 'keep', 'reason': 'X likes are off'}], 'time': '2026-11-26T14:59:00'}}})
+    page.wait_for_timeout(300); assert '1 left' in page.inner_text('#soCount') and 'failed' not in page.inner_text('#soStatus')
+    assert page.evaluate("(async () => (await import('/js/phone.js')).current().pending)()") == 1
+    # the X app has it: posts 102 left, and nothing pending
+    bring(page, xfile(BUNDLE['xqueue']['posts'][1:], {phone: {'last': 1, 'failed': [], 'time': '2026-12-08T08:59:00-08:00'}}, 'd' * 40), 'X likes for phone.json')
+    page.wait_for_timeout(400); assert page.evaluate("(async () => (await import('/js/phone.js')).current().pending)()") == 0
+    assert '1 left' in page.inner_text('#soCount')

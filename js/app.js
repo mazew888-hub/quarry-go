@@ -23,9 +23,12 @@ import { videoTiming } from './demux.js';
 import { createLibrary } from './library.js';
 import { createInbox, addLink } from './inbox.js';
 
-export const VERSION = '0.9.88';
+export const VERSION = '0.9.89';
 const $ = id => document.getElementById(id);
 const local = ['localhost', '127.0.0.1'].includes(location.hostname);
+// The X likes app's own window on the PC (it serves Quarry Go from this machine with ?desk=1): Sort only,
+// talking straight to the app, no tab bar and no offline worker.
+const DESK = local && new URLSearchParams(location.search).get('desk') === '1';
 
 let toastT = 0;
 export function toast(msg, ms = 3500) {
@@ -404,7 +407,7 @@ function opening(on) {
   if (on && !stopOpening) { el.classList.add('show'); stopOpening = mirrorCorners(el.querySelector('canvas')); }
   if (!on && stopOpening) { stopOpening(); stopOpening = null; el.classList.remove('show'); }
 }
-const extraTabs = () => { try { return DL.isUnlocked() && localStorage.getItem('qg_extra_tabs') === '1'; } catch { return false; } };
+const extraTabs = () => { if (DESK) return true; try { return DL.isUnlocked() && localStorage.getItem('qg_extra_tabs') === '1'; } catch { return false; } };
 // Dev lab: opened by holding the Quarry logo key, behind Face ID (js/devlab.js).
 function openDevLab() {
   DL.unlock(); Feel.tap(true);
@@ -446,7 +449,7 @@ function rippleIn(els, x, y) {
 }
 function setTab(name) {
   // the bar shows for everyone (Reviews and Inbox); Sort and Tag only once Dev lab is open
-  $('tabbar').classList.toggle('show', !!name);
+  $('tabbar').classList.toggle('show', !!name && !DESK);
   for (const t of ['sort', 'tag']) $('tab-' + t).hidden = !extraTabs();
   for (const t of ['review', 'sort', 'tag', 'library', 'inbox']) $('tab-' + t).classList.toggle('on', t === name);
   if (name !== 'inbox' && inboxTab) inboxTab.close();
@@ -464,6 +467,7 @@ async function showSort() {
 
 function route() {
   const h = location.hash;
+  if (DESK && h !== '#/sort') { location.replace('#/sort'); return; }
   const m = h.match(/^#\/r\/(.+)$/);
   if (m) { setTab(null); openReview(decodeURIComponent(m[1])); }
   else if ((h === '#/sort' || h === '#/tag' || h === '#/library') && !extraTabs()) { location.replace('#/'); }
@@ -552,7 +556,8 @@ else if (local && q.get('test') === 'player') testPlayer(q);
 else if (local && q.get('test') === 'sample') sample(q);
 else {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-  if ('serviceWorker' in navigator) {
+  if (DESK) { phone.setDesk(location.origin); document.body.classList.add('desk'); document.title = 'X likes'; }
+  if ('serviceWorker' in navigator && !DESK) {
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
       // Look for an update each time the app comes back to the front (home-screen apps rarely reload).
       addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });

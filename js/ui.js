@@ -16,8 +16,8 @@ export function ago(iso) {
 }
 
 // "Quarry synced 3 min ago · 2 waiting · 1 failed" (the failed part opens the failed sheet)
-export function statusLine(el, v, phone, { signedOut = false, connect = null } = {}) {
-  const parts = [`Quarry synced ${ago(v.status && v.status.written)}`];
+export function statusLine(el, v, phone, { signedOut = false, connect = null, x = false } = {}) {
+  const parts = [x && v.xstatus ? `Likes from the X app ${ago(v.xstatus.written)}` : `Quarry synced ${ago(v.status && v.status.written)}`];
   if (v.pending) parts.push(`${v.pending} waiting`);
   const html = esc(parts.join(' · ')) + (v.failed.length ? ` · <button class="st-failed">${v.failed.length} failed</button>` : '')
     + (signedOut && connect ? ' · <button class="st-connect">Connect to send</button>' : '');
