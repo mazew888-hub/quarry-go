@@ -95,9 +95,11 @@ class App:
         if not xfetch.x_user_name(self.cfg.get("x_user")):
             problems.append("your X username")
         if not xfetch.cookie_args(self.cfg):
-            problems.append("your X login (cookies.txt)")
+            f = (self.cfg.get("cookies_file") or "").strip()
+            problems.append(f"your X login: there's no file at {f}" if f else "your X login (cookies.txt)")
         if not self.sync_ok():
-            problems.append("the Quarry Sync folder")
+            f = (self.cfg.get("sync_folder") or "").strip()
+            problems.append(f"the Quarry Sync folder: there's no folder at {f}" if f else "the Quarry Sync folder")
         return problems
 
     def sync_ok(self):
