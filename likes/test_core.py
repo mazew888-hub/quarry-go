@@ -124,3 +124,24 @@ def test_left_counts_beyond_the_cap(tmp_path, monkeypatch):
     assert len(pf["xqueue"]["posts"]) == 3 and pf["left"] == 10
     s.apply("p", [{"n": 1, "op": "keep", "id": "0"}])
     assert s.phone_file()["left"] == 9
+
+
+def test_already_sorted_in_quarry_is_not_offered_again(tmp_path):
+    import sqlite3
+    db = sqlite3.connect(str(tmp_path / "library.sqlite3"))
+    db.executescript("""CREATE TABLE x_inbox(tweet_id TEXT PRIMARY KEY, kinds TEXT, post_url TEXT, author TEXT, author_name TEXT,
+        text TEXT, date TEXT, media TEXT, status TEXT, seen REAL, decided TEXT);
+        CREATE TABLE items(id INTEGER PRIMARY KEY, path TEXT, post_url TEXT);""")
+    db.executemany("INSERT INTO x_inbox(tweet_id, post_url, status) VALUES (?,?,?)",
+                   [("1", "https://x.com/a/status/1", "kept"), ("2", "https://x.com/a/status/2", "skipped"), ("3", "", "new"), ("8", "", "skipped")])
+    db.execute("INSERT INTO items(path, post_url) VALUES ('p', 'https://twitter.com/b/status/4?s=20')")
+    db.commit(); db.close()
+    s = core.Store(tmp_path / "data")
+    for i in (1, 2, 3, 4, 5):
+        s.add_post(post(i))
+    assert core.import_quarry(s, tmp_path / "library.sqlite3") == 4      # 1, 2, 4 taken off; 8 now known
+    assert [p["id"] for p in s.queue()] == ["3", "5"]
+    assert s.ready_list()["items"] == []                                  # Quarry has its keeps already
+    assert s.add_post(post(8)) == "known"                                 # a later fetch won't offer it either
+    assert core.import_quarry(s, tmp_path / "library.sqlite3") == 0
+    assert core.import_quarry(s, tmp_path / "nope.sqlite3") == 0

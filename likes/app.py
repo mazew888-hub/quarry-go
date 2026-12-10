@@ -49,10 +49,15 @@ def log(msg):
         pass
 
 
+def quarry_dirs():
+    base = Path(os.environ.get("APPDATA") or Path.home() / ".config")
+    return [d for d in (base / "Quarry" / "library", base / "Sketchbook" / "library") if d.is_dir()]
+
+
 def quarry_settings():
     """What desktop Quarry already knows (X username, login, Quarry Sync), to start from."""
     base = Path(os.environ.get("APPDATA") or Path.home() / ".config")
-    for d in (base / "Quarry" / "library", base / "Sketchbook" / "library"):
+    for d in quarry_dirs():
         s = core.read_json(d / "settings.json")
         if isinstance(s, dict):
             out = {"x_user": s.get("x_user") or ""}
@@ -81,6 +86,18 @@ class App:
         self.fetching = threading.Lock()
         self.last_auto = (core.read_json(DATA / "auto.json") or {}).get("day")
         self.status = ""
+        self.from_quarry()
+
+    def from_quarry(self):
+        """Likes you sorted in Quarry before (and X posts already in its library) aren't offered again."""
+        n = 0
+        with self.lock:
+            for d in quarry_dirs():
+                n += core.import_quarry(self.store, d / "library.sqlite3")
+            if n:
+                self.publish()
+                log(f"{n} likes already sorted in Quarry: taken off the pile")
+        return n
 
     # ------------------------------------------------------------------ settings
     def save_cfg(self, new):
@@ -131,6 +148,7 @@ class App:
             try:
                 with self.lock:
                     cfg = dict(self.cfg)
+                self.from_quarry()
                 found = xfetch.fetch(self.store, cfg, known_stop=core.KNOWN_RUN_STOP)
                 with self.lock:
                     self.store.x_checked = core.iso_now()

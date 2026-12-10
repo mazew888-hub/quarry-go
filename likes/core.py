@@ -201,6 +201,51 @@ class Store:
         return {"quarrylinks": 1, "made": iso_now(), "from": "X likes app", "items": items}
 
 
+_TID = re.compile(r"/status(?:es)?/(\d+)")
+
+
+def import_quarry(store, db_path):
+    """What you already sorted in Quarry before this app took over, so it isn't offered again: every like
+    Quarry kept or skipped, and every X post already in its library, becomes "done" here (kept ones don't
+    go to the ready list: Quarry has them). Read only; Quarry's library is never written. Returns how
+    many likes changed or became known."""
+    import sqlite3
+    p = Path(db_path)
+    if not p.is_file():
+        return 0
+    try:
+        db = sqlite3.connect(f"file:{p.as_posix()}?mode=ro", uri=True, timeout=5)
+    except sqlite3.Error:
+        return 0
+    done = {}
+    try:
+        try:
+            for tid, status, url in db.execute("SELECT tweet_id, status, post_url FROM x_inbox WHERE status IN ('kept','skipped')"):
+                done[str(tid)] = url or ""
+        except sqlite3.Error:
+            pass
+        try:
+            for (url,) in db.execute("SELECT post_url FROM items WHERE post_url LIKE '%/status/%'"):
+                m = _TID.search(url or "")
+                if m:
+                    done.setdefault(m.group(1), url)
+        except sqlite3.Error:
+            pass
+    finally:
+        db.close()
+    n = 0
+    for tid, url in done.items():
+        self_post = store.posts.get(tid)
+        if self_post is None:
+            store.posts[tid] = {"id": tid, "url": url or f"https://x.com/i/status/{tid}", "author": "", "author_name": "",
+                                "text": "", "date": "", "media": [], "status": "done", "seen": 0, "decided": None}
+            n += 1
+        elif self_post["status"] == "new":
+            self_post["status"] = "done"
+            n += 1
+    return n
+
+
 def publish(store, sync_folder, machine=""):
     """Writes the phone file and the ready list into Quarry Sync, only when they changed (Drive uploads
     every write). Returns the phone file as written (or as it stands)."""
