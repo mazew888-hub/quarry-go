@@ -44,8 +44,10 @@ def self_cmd():
     return [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "app.py")]
 
 
-def list_cmd(user, cfg):
+def list_cmd(user, cfg, cursor=None):
     opts = ["-o", "metadata-url=_url", "-o", "url-metadata=_url", "-o", "previews=true"]
+    if cursor:
+        opts += ["-o", f"cursor={cursor}"]   # carry on an earlier walk from where it got to
     return [*self_cmd(), "--gallery-dl", *opts, "--print", X_FORMAT, *cookie_args(cfg), "--",
             f"https://x.com/{user}/likes"]
 
@@ -112,15 +114,20 @@ def posts_from_lines(lines):
     return [posts[t] for t in order]
 
 
-def fetch(store, cfg, known_stop=40, on_line=None, run=None):
-    """Lists your likes, newest first, adding posts not seen before. Stops early after a run of posts it
-    already had (it has caught up with the last look). Returns {"new": n, "posts": n, "errors": [...]}."""
+_CURSOR = re.compile(r"cursor=([A-Za-z0-9_\-=+/%]+)")
+
+
+def fetch(store, cfg, known_stop=40, on_line=None, run=None, cursor=None, on_post=None, lock=None):
+    """Lists your likes, newest first, adding posts not seen before.
+    known_stop: stop after that many posts in a row it already had (caught up with the last look);
+    None walks the whole list (until X ends it). cursor carries on a walk X cut short.
+    Returns {"new", "posts", "errors", "stopped" (caught up), "complete" (walked to the end), "cursor"}."""
     user = x_user_name(cfg.get("x_user"))
     if not user:
         raise RuntimeError("Add your X username first (Settings).")
     if not cookie_args(cfg):
         raise RuntimeError("X needs your login: pick your cookies.txt file in Settings.")
-    found = {"new": 0, "posts": 0, "errors": []}
+    found = {"new": 0, "posts": 0, "errors": [], "stopped": False, "complete": False, "cursor": None}
     store.begin_look()
     pending = {"id": None, "post": None}
     known_run = [0]
@@ -129,23 +136,33 @@ def fetch(store, cfg, known_stop=40, on_line=None, run=None):
         p = pending["post"]
         if p is None:
             return False
-        got = store.add_post(p)
+        if lock:
+            with lock:
+                got = store.add_post(p)
+        else:
+            got = store.add_post(p)
         found["posts"] += 1
         found["new"] += got == "new"
         known_run[0] = known_run[0] + 1 if got == "known" else 0
         pending["post"] = None
-        return known_run[0] >= known_stop
+        if on_post:
+            on_post(found)
+        return known_stop is not None and known_run[0] >= known_stop
 
     def on(line):
         if on_line:
             on_line(line)
         f = parse_line(line)
         if f is None:
+            m = _CURSOR.search(line)
+            if m:
+                found["cursor"] = m.group(1)   # gallery-dl says where to carry on when X cuts it short
             if "ERROR" in line or "[error]" in line:
                 found["errors"].append(line.strip())
             return False
         if pending["id"] != f["tweet_id"]:
             if finish():
+                found["stopped"] = True
                 return True  # caught up: stop
             pending["id"] = f["tweet_id"]
             pending["post"] = {"id": f["tweet_id"], "url": f"https://x.com/{f['author']}/status/{f['tweet_id']}",
@@ -154,8 +171,9 @@ def fetch(store, cfg, known_stop=40, on_line=None, run=None):
         add_file(pending["post"]["media"], f)
         return False
 
-    (run or stream)(list_cmd(user, cfg), on)
+    code = (run or stream)(list_cmd(user, cfg, cursor), on)
     finish()
+    found["complete"] = not found["stopped"] and not found["errors"] and not found["cursor"] and code in (0, None)
     return found
 
 

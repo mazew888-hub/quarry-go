@@ -303,9 +303,14 @@ export function createSort(root, { phone, drive, toast }) {
 
   async function getLatest() {
     $('soRefresh').classList.add('spin');
-    try { const r = await phone.deskFetch(); await phone.deskLoad(); toast(r.new ? `${r.new} new to sort` : 'Nothing new on X'); }
+    // a first look goes through every like and can take minutes: show what it finds as it goes
+    const tick = setInterval(() => phone.deskLoad().then(() => render()).catch(() => {}), 6000);
+    try {
+      const r = await phone.deskFetch(); await phone.deskLoad();
+      toast((r.new ? `${r.new} new to sort` : 'Nothing new on X') + (r.walking ? ' · X stopped early: Get latest again later to carry on' : ''));
+    }
     catch (err) { toast(err.message); }
-    finally { $('soRefresh').classList.remove('spin'); stageKey = ''; render(); }
+    finally { clearInterval(tick); $('soRefresh').classList.remove('spin'); stageKey = ''; render(); }
   }
   async function reload() {
     if (desk()) { try { await phone.deskLoad(); state = 'ok'; } catch (err) { toast(err.message); } stageKey = ''; render(); return; }

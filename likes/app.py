@@ -176,9 +176,31 @@ class App:
                 with self.lock:
                     cfg = dict(self.cfg)
                 self.from_quarry()
-                found = xfetch.fetch(self.store, cfg, known_stop=core.KNOWN_RUN_STOP)
+                # Until the whole list of likes has been walked once, don't stop at likes it already knows:
+                # older ones, never fetched by Quarry or here, wait further down. After that, a look stops
+                # once it has caught up.
+                walked = self.store.meta.get("walked")
+                cursor = None if walked else self.store.meta.get("cursor")
+                self.status = "Looking for new likes…" if walked else "Going through all your likes…"
+                last_pub = [time.time()]
+
+                def progress(f):
+                    if time.time() - last_pub[0] > 20:   # show what's found so far while it keeps looking
+                        last_pub[0] = time.time()
+                        self.publish()
+                found = xfetch.fetch(self.store, cfg, known_stop=core.KNOWN_RUN_STOP if walked else None,
+                                     cursor=cursor, on_post=progress, lock=self.lock)
                 with self.lock:
                     self.store.x_checked = core.iso_now()
+                    if not walked:
+                        if found["complete"]:
+                            self.store.meta["walked"] = core.iso_now()
+                            self.store.meta.pop("cursor", None)
+                            log("walked every like: from now on each look stops once it's caught up")
+                        elif found["cursor"]:
+                            self.store.meta["cursor"] = found["cursor"]
+                            log("X cut the walk short: the next look carries on from there")
+                found["walking"] = not self.store.meta.get("walked")
                 self.publish()
                 log(f"fetch: {found['new']} new of {found['posts']} looked at"
                     + (f"; errors: {found['errors'][:3]}" if found["errors"] else ""))

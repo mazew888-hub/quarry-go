@@ -145,3 +145,41 @@ def test_already_sorted_in_quarry_is_not_offered_again(tmp_path):
     assert s.add_post(post(8)) == "known"                                 # a later fetch won't offer it either
     assert core.import_quarry(s, tmp_path / "library.sqlite3") == 0
     assert core.import_quarry(s, tmp_path / "nope.sqlite3") == 0
+
+
+def test_first_walk_goes_all_the_way_then_looks_stop_early(tmp_path):
+    s = core.Store(tmp_path)
+    for i in range(20, 0, -1):
+        s.add_post(post(i))                # all known (as after taking Quarry's history)
+    s.add_post(post(0)); s.posts["0"]["status"] = "new"
+    cookie = tmp_path / "c.txt"; cookie.write_text("x")
+    cfg = {"x_user": "me", "cookies_file": str(cookie)}
+    seen = []
+
+    def run(cmd, on):
+        seen.append(cmd)
+        for tid in list(range(20, 0, -1)) + [-1, -2]:         # older likes nobody fetched yet, down at the bottom
+            if on(line(1000 + tid if tid < 0 else tid, f"https://pbs.twimg.com/{tid}.jpg")):
+                return 0
+        return 0
+    got = xfetch.fetch(s, cfg, known_stop=None, run=run)    # the first walk: no stopping on known likes
+    assert got["new"] == 2 and got["complete"] and not got["stopped"]
+    got = xfetch.fetch(s, cfg, known_stop=3, run=run)       # after that: stops once caught up
+    assert got["stopped"] and got["new"] == 0
+
+
+def test_cut_short_walk_carries_on(tmp_path):
+    s = core.Store(tmp_path)
+    cookie = tmp_path / "c.txt"; cookie.write_text("x")
+    cfg = {"x_user": "me", "cookies_file": str(cookie)}
+
+    def run(cmd, on):
+        on(line(5, "https://pbs.twimg.com/5.jpg"))
+        on("[twitter][error] HttpError: 429 Too Many Requests")
+        on("[twitter][info] Use '-o cursor=1/DAABCgABGabc_123' to continue downloading from the current position")
+        return 4
+    got = xfetch.fetch(s, cfg, known_stop=None, run=run)
+    assert not got["complete"] and got["cursor"] == "1/DAABCgABGabc_123"
+    cmds = []
+    xfetch.fetch(s, cfg, known_stop=None, run=lambda c, on: cmds.append(c) or 0, cursor=got["cursor"])
+    assert "cursor=1/DAABCgABGabc_123" in cmds[0]

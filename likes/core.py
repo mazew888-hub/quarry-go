@@ -88,11 +88,12 @@ class Store:
         self.applied = s.get("applied") or {}
         self.x_checked = s.get("x_checked")
         self._seq = s.get("seq") or 0
+        self.meta = s.get("meta") or {}       # walked: when every like was first gone through; cursor: where a cut-short walk got to
         self.begin_look()
 
     def save(self):
         write_text(self.path, _dumps({"version": VERSION, "posts": self.posts, "applied": self.applied,
-                                      "x_checked": self.x_checked, "seq": self._seq}))
+                                      "x_checked": self.x_checked, "seq": self._seq, "meta": self.meta}))
 
     # ------------------------------------------------------------------ fetching
 
