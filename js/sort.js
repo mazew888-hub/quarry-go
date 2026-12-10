@@ -75,12 +75,17 @@ export function createSort(root, { phone, drive, toast }) {
     return `${bg}<video class="so-media" src="${esc(one.url_phone || one.url)}" ${one.poster ? `poster="${esc(one.poster)}"` : ''} muted loop playsinline autoplay preload="auto"></video>${dots}`;
   }
   // the name and words sit on the bottom of the card, over a shade
+  // where a post lives: X, or Instagram (from the X likes app's Instagram collection; its ids start "ig:")
+  const isIG = post => /^ig:/.test(post.id || '') || /instagram\.com/.test(post.url || '');
+  const siteName = post => isIG(post) ? 'Instagram' : 'X';
+  const postUrl = post => isIG(post) ? (post.url || `https://www.instagram.com/p/${encodeURIComponent(String(post.id).slice(3))}/`)
+    : `https://x.com/${encodeURIComponent(post.author || 'i')}/status/${encodeURIComponent(post.id)}`;
   function who(post) {
-    const xUrl = `https://x.com/${encodeURIComponent(post.author || 'i')}/status/${encodeURIComponent(post.id)}`;
+    const xUrl = postUrl(post);
     const name = post.author_name || post.author || '';
     return `<div class="so-shade"></div><div class="so-who"><div class="so-head"><div class="so-av">${esc((name[0] || '?').toUpperCase())}</div>
       <div class="so-author"><b>${esc(name)}</b><span>@${esc(post.author)}</span></div>
-      <a class="so-onx" href="${esc(xUrl)}" target="_blank" rel="noreferrer">On X ↗</a></div>
+      <a class="so-onx" href="${esc(xUrl)}" target="_blank" rel="noreferrer">On ${siteName(post)} ↗</a></div>
       ${post.text ? `<div class="so-text">${esc(post.text)}</div>` : ''}</div>`;
   }
   // let go of a card's video properly (a removed video can keep holding one of iPhone's few video players)
@@ -205,7 +210,7 @@ export function createSort(root, { phone, drive, toast }) {
       // a small code under the message says why (for sorting out problems): the error number and the address
       const why = v.error ? `error ${v.error.code}${v.error.message ? ' ' + v.error.message.slice(0, 40) : ''}` : 'no error code';
       let host = ''; try { const u = new URL(v.currentSrc || v.getAttribute('src') || ''); host = u.host + u.pathname.slice(-24); } catch {}
-      badge(`Can't play this video here · <a href="https://x.com/i/status/${encodeURIComponent(post.id)}" target="_blank" rel="noreferrer">Open on X</a><small style="display:block;opacity:.55;font-size:10px;margin-top:4px">${esc(why)} · ${esc(host)}</small>`, 'err');
+      badge(`Can't play this video here · <a href="${esc(postUrl(post))}" target="_blank" rel="noreferrer">Open on ${siteName(post)}</a><small style="display:block;opacity:.55;font-size:10px;margin-top:4px">${esc(why)} · ${esc(host)}</small>`, 'err');
     };
     v.addEventListener('error', onErr);
     go();
@@ -307,7 +312,9 @@ export function createSort(root, { phone, drive, toast }) {
     const tick = setInterval(() => phone.deskLoad().then(() => render()).catch(() => {}), 6000);
     try {
       const r = await phone.deskFetch(); await phone.deskLoad();
-      toast((r.new ? `${r.new} new to sort` : 'Nothing new on X') + (r.walking ? ' · X stopped early: Get latest again later to carry on' : ''));
+      toast((r.new ? `${r.new} new to sort` : 'Nothing new') + (r.instagram ? ` (${r.instagram} from Instagram)` : '')
+        + (r.walking ? ' · X stopped early: Get latest again later to carry on' : '')
+        + (r.instagram_error ? ` · Instagram: ${r.instagram_error}` : ''));
     }
     catch (err) { toast(err.message); }
     finally { clearInterval(tick); $('soRefresh').classList.remove('spin'); stageKey = ''; render(); }

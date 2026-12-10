@@ -116,6 +116,12 @@ class Store:
         self._k += 1
         return "new"
 
+    def refresh_media(self, pid, media):
+        """Fresh picture links for a post still to sort (Instagram's stop working after some days)."""
+        p = self.posts.get(pid)
+        if p and p["status"] == "new" and media:
+            p["media"] = phone_media(media)
+
     def queue(self):
         """The likes still to sort, newest first."""
         q = [p for p in self.posts.values() if p["status"] == "new"]
@@ -197,12 +203,14 @@ class Store:
         items = []
         for p in self.kept():
             title = re.sub(r"\s+", " ", p.get("text") or "").strip()
-            items.append({"url": p["url"], "saved": p.get("decided") or "", "source": "X",
+            items.append({"url": p["url"], "saved": p.get("decided") or "",
+                          "source": "Instagram" if str(p["id"]).startswith("ig:") else "X",
                           "author": p.get("author") or "", "title": title[:120]})
         return {"quarrylinks": 1, "made": iso_now(), "from": "X likes app", "items": items}
 
 
 _TID = re.compile(r"/status(?:es)?/(\d+)")
+_IGID = re.compile(r"instagram\.com/(?:[^/]+/)?(?:p|reel|reels|tv)/([A-Za-z0-9_\-]{5,40})")
 
 
 def import_quarry(store, db_path):
@@ -226,10 +234,13 @@ def import_quarry(store, db_path):
         except sqlite3.Error:
             pass
         try:
-            for (url,) in db.execute("SELECT post_url FROM items WHERE post_url LIKE '%/status/%'"):
+            for (url,) in db.execute("SELECT post_url FROM items WHERE post_url LIKE '%/status/%' OR post_url LIKE '%instagram.com/%'"):
                 m = _TID.search(url or "")
                 if m:
                     done.setdefault(m.group(1), url)
+                m = _IGID.search(url or "")
+                if m:
+                    done.setdefault("ig:" + m.group(1), url)
         except sqlite3.Error:
             pass
     finally:

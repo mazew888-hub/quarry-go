@@ -241,3 +241,98 @@ def run_gallery_dl(args):
     from gallery_dl import main
     sys.argv = ["gallery-dl", *args]
     return main()
+
+
+# --------------------------------------------------------------------------- Instagram: one saved collection
+# Instagram's website has no list of your likes, so reference from Instagram comes from a collection of your
+# Saved posts (the bookmark). gallery-dl lists it with your Instagram login (its own cookies.txt).
+IG_FORMAT = ("IG\t{post_shortcode}\t{post_url}\t{username}\t{fullname!j}\t{date:%Y-%m-%d}\t"
+             "{description!j}\t{display_url}\t{video_url}\t{width}\t{height}")
+_IG_COLL = re.compile(r"instagram\.com/[^/?#]+/saved/[^/?#]+/\d+")
+
+
+def ig_collection_url(u):
+    """The collection's own link (instagram.com/YOU/saved/NAME/ID), or "" if that isn't one."""
+    u = (u or "").strip()
+    m = _IG_COLL.search(u)
+    return "https://www." + m.group(0) + "/" if m else ""
+
+
+def ig_cookie_args(cfg):
+    f = (cfg.get("ig_cookies_file") or "").strip().strip('"')
+    return ["--cookies", f] if f and os.path.isfile(f) else []
+
+
+def ig_list_cmd(url, cfg):
+    # one look a day, gently: a pause between Instagram's pages
+    opts = ["-o", "videos=true", "-o", "previews=false", "--sleep-request", "2-4"]
+    return [*self_cmd(), "--gallery-dl", *opts, "--print", IG_FORMAT, *ig_cookie_args(cfg), "--", url]
+
+
+def parse_ig_line(line):
+    if not line.startswith("IG\t"):
+        return None
+    parts = line.rstrip("\r\n").split("\t")
+    if len(parts) != 11:
+        return None
+    _, code, url, user, nick, date, text, still, video, w, h = parts
+
+    def js(v):
+        try:
+            return json.loads(v)
+        except ValueError:
+            return v
+    if not re.fullmatch(r"[A-Za-z0-9_\-]{5,40}", code or ""):
+        return None
+    none = lambda v: "" if v in ("None", "") else v  # noqa: E731
+    return {"id": "ig:" + code, "url": none(url) or f"https://www.instagram.com/p/{code}/", "author": none(user),
+            "author_name": js(nick) or none(user), "date": none(date), "text": js(text) or "",
+            "still": none(still), "video": none(video)}
+
+
+def ig_media(f):
+    if f["video"]:
+        return {"url": f["video"], "type": "video", "thumb": f["still"] or None}
+    return {"url": f["still"], "type": "photo"}
+
+
+def fetch_instagram(store, cfg, run=None, lock=None):
+    """Lists the Instagram collection. Every post in it is looked at each time (a collection is small, and
+    Instagram's picture links stop working after some days, so posts still to sort get fresh ones).
+    Returns {"new", "posts", "errors"}."""
+    url = ig_collection_url(cfg.get("ig_collection"))
+    if not url:
+        return {"new": 0, "posts": 0, "errors": []}
+    if not ig_cookie_args(cfg):
+        raise RuntimeError("Instagram needs your login: pick your Instagram cookies.txt file in Settings.")
+    found = {"new": 0, "posts": 0, "errors": []}
+    posts, order = {}, []
+
+    def on(line):
+        f = parse_ig_line(line)
+        if f is None:
+            if "ERROR" in line or "[error]" in line:
+                found["errors"].append(line.strip())
+            return False
+        p = posts.get(f["id"])
+        if p is None:
+            p = posts[f["id"]] = {k: f[k] for k in ("id", "url", "author", "author_name", "date", "text")}
+            p["media"] = []
+            order.append(f["id"])
+        if f["still"] or f["video"]:
+            p["media"].append(ig_media(f))
+        return False
+
+    (run or stream)(ig_list_cmd(url, cfg), on)
+    import contextlib
+    with lock or contextlib.nullcontext():
+        store.begin_look()
+        for pid in order:
+            p = posts[pid]
+            got = store.add_post(p)
+            found["posts"] += 1
+            if got == "new":
+                found["new"] += 1
+            else:
+                store.refresh_media(pid, p["media"])
+    return found

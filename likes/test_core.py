@@ -183,3 +183,52 @@ def test_cut_short_walk_carries_on(tmp_path):
     cmds = []
     xfetch.fetch(s, cfg, known_stop=None, run=lambda c, on: cmds.append(c) or 0, cursor=got["cursor"])
     assert "cursor=1/DAABCgABGabc_123" in cmds[0]
+
+
+def ig_line(code, still, video="None", user="artist"):
+    return "\t".join(["IG", code, f"https://www.instagram.com/p/{code}/", user, json.dumps("An Artist"), "2026-12-01",
+                      json.dumps("a caption"), still, video, "1080", "1350"])
+
+
+def test_instagram_collection(tmp_path):
+    s = core.Store(tmp_path)
+    cookie = tmp_path / "ig.txt"; cookie.write_text("x")
+    cfg = {"ig_collection": "https://www.instagram.com/me/saved/reference/17890001/", "ig_cookies_file": str(cookie)}
+    cmds = []
+
+    def run(cmd, on):
+        cmds.append(cmd)
+        on(ig_line("Cabc12345", "https://scontent/a.jpg"))
+        on(ig_line("Cabc12345", "https://scontent/b.jpg"))                        # a second picture of the same post
+        on(ig_line("Cvid67890", "https://scontent/v.jpg", "https://scontent/v.mp4"))
+        return 0
+    got = xfetch.fetch_instagram(s, cfg, run=run)
+    assert got["new"] == 2 and "https://www.instagram.com/me/saved/reference/17890001/" in cmds[0]
+    p = s.posts["ig:Cabc12345"]
+    assert [m["url"] for m in p["media"]] == ["https://scontent/a.jpg", "https://scontent/b.jpg"]
+    v = s.posts["ig:Cvid67890"]["media"][0]
+    assert v == {"type": "video", "url": "https://scontent/v.mp4", "poster": "https://scontent/v.jpg"}
+    # next day: Instagram's links have changed; posts still to sort get the fresh ones, nothing new is added
+    got = xfetch.fetch_instagram(s, cfg, run=lambda c, on: on(ig_line("Cabc12345", "https://scontent/a2.jpg")) and 0)
+    assert got["new"] == 0 and s.posts["ig:Cabc12345"]["media"][0]["url"] == "https://scontent/a2.jpg"
+    s.apply("p", [{"n": 1, "op": "keep", "id": "ig:Cvid67890"}])
+    item = s.ready_list()["items"][0]
+    assert item["url"] == "https://www.instagram.com/p/Cvid67890/" and item["source"] == "Instagram"
+
+
+def test_instagram_link_and_setup():
+    assert xfetch.ig_collection_url("https://www.instagram.com/asher/saved/refs/17912345678/?hl=en") == \
+        "https://www.instagram.com/asher/saved/refs/17912345678/"
+    assert xfetch.ig_collection_url("https://www.instagram.com/asher/") == ""
+    assert xfetch.fetch_instagram(None, {}) == {"new": 0, "posts": 0, "errors": []}   # not set up: nothing to do
+
+
+def test_instagram_already_in_quarry(tmp_path):
+    import sqlite3
+    db = sqlite3.connect(str(tmp_path / "library.sqlite3"))
+    db.executescript("CREATE TABLE items(id INTEGER PRIMARY KEY, path TEXT, post_url TEXT);")
+    db.execute("INSERT INTO items(path, post_url) VALUES ('p', 'https://www.instagram.com/reel/Cvid67890/?igsh=x')")
+    db.commit(); db.close()
+    s = core.Store(tmp_path / "data")
+    s.add_post({"id": "ig:Cvid67890", "url": "https://www.instagram.com/p/Cvid67890/", "media": []})
+    assert core.import_quarry(s, tmp_path / "library.sqlite3") == 1 and s.queue() == []

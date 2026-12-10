@@ -38,6 +38,7 @@ WEB = Path(getattr(sys, "_MEIPASS", "")) / "web" if getattr(sys, "frozen", False
 CHECK_ACTIONS_EVERY = 60  # seconds between looks at Quarry Sync for the phone's choices
 
 DEFAULTS = {"x_user": "", "cookies_file": "", "cookies_browser": "", "sync_folder": "", "fetch_time": "08:00",
+            "ig_collection": "", "ig_cookies_file": "",
             "start_with_windows": "on",
             "machine": socket.gethostname()}
 
@@ -134,13 +135,19 @@ class App:
                     self.cfg[k] = new[k].strip().strip('"')
             core.write_text(self.cfg_path, json.dumps(self.cfg, indent=1))
 
-    def ready(self):
+    def ready(self, optional=True):
+        """What's still needed. optional: Instagram too (it never stops X from working)."""
         problems = []
         if not xfetch.x_user_name(self.cfg.get("x_user")):
             problems.append("your X username")
         if not xfetch.cookie_args(self.cfg):
             f = (self.cfg.get("cookies_file") or "").strip()
             problems.append(f"your X login: there's no file at {f}" if f else "your X login (cookies.txt)")
+        if optional and (self.cfg.get("ig_collection") or "").strip():
+            if not xfetch.ig_collection_url(self.cfg["ig_collection"]):
+                problems.append("the Instagram collection link (open the collection on instagram.com and copy its address)")
+            elif not xfetch.ig_cookie_args(self.cfg):
+                problems.append("your Instagram login (cookies.txt)")
         if not self.sync_ok():
             f = (self.cfg.get("sync_folder") or "").strip()
             problems.append(f"the Quarry Sync folder: there's no folder at {f}" if f else "the Quarry Sync folder")
@@ -201,6 +208,17 @@ class App:
                             self.store.meta["cursor"] = found["cursor"]
                             log("X cut the walk short: the next look carries on from there")
                 found["walking"] = not self.store.meta.get("walked")
+                if xfetch.ig_collection_url(cfg.get("ig_collection")):
+                    self.status = "Looking at your Instagram collection…"
+                    try:
+                        ig = xfetch.fetch_instagram(self.store, cfg, lock=self.lock)
+                        found["new"] += ig["new"]
+                        found["instagram"] = ig["new"]
+                        log(f"instagram: {ig['new']} new of {ig['posts']} in the collection"
+                            + (f"; errors: {ig['errors'][:2]}" if ig["errors"] else ""))
+                    except Exception as e:  # noqa: BLE001 - Instagram trouble never stops X
+                        found["instagram_error"] = str(e)[:200]
+                        log(f"instagram failed: {e}")
                 self.publish()
                 log(f"fetch: {found['new']} new of {found['posts']} looked at"
                     + (f"; errors: {found['errors'][:3]}" if found["errors"] else ""))
@@ -219,7 +237,7 @@ class App:
             hh, mm = 8, 0
         due = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
         day = now.strftime("%Y-%m-%d")
-        if now >= due and self.last_auto != day and not self.ready():
+        if now >= due and self.last_auto != day and not self.ready(optional=False):
             self.last_auto = day
             core.write_text(DATA / "auto.json", json.dumps({"day": day}))
             try:
@@ -297,7 +315,7 @@ def make_handler(app):
                         pf = app.publish()
                     return self._json(pf)
                 if u.path == "/api/fetch":
-                    missing = app.ready()
+                    missing = app.ready(optional=False)
                     if missing:
                         return self._json({"error": "First set up " + " and ".join(missing) + ": tray icon › Settings."}, 400)
                     return self._json(app.fetch())
@@ -343,12 +361,14 @@ button{margin-top:22px;width:100%;height:46px;border:0;border-radius:14px;backgr
 <label>X username</label><input id="x_user" placeholder="asher_harman">
 <label>X login: cookies.txt file</label><input id="cookies_file" placeholder="C:\\Users\\you\\Documents\\x cookies.txt"><small>The same file Quarry used (Settings › Logins). Paste its path; Explorer's "Copy as path" is fine.</small>
 <label>Quarry Sync folder</label><input id="sync_folder" placeholder="G:\\My Drive\\Quarry Sync"><small>The folder on Google Drive that Quarry Go saves into.</small>
+<label>Instagram: saved collection link (optional)</label><input id="ig_collection" placeholder="https://www.instagram.com/you/saved/reference/17890000000000000/"><small>On instagram.com, open Saved › your collection, and copy the address. Posts you save into it are sorted here too.</small>
+<label>Instagram login: cookies.txt file</label><input id="ig_cookies_file" placeholder="C:\\Users\\you\\Documents\\instagram cookies.txt"><small>Export it from instagram.com the same way as X's.</small>
 <label>Look for new likes every day at</label><input id="fetch_time" placeholder="08:00">
 <label style="display:flex;gap:10px;align-items:center;text-transform:none;letter-spacing:0;font-size:14px;color:#e8e6e3"><input type="checkbox" id="sww" style="width:20px;height:20px;box-shadow:none"> Start with Windows (in the tray, so 8 am is never missed)</label>
 <div style="display:flex;gap:10px;align-items:center;margin-top:18px"><span id="ver" style="flex:1;color:#9a9ca3;font-size:13px"></span><button id="upd" type="button" style="margin:0;width:auto;padding:0 16px;height:38px;background:#2a2d33">Check for updates</button></div>
 <button id="save">Save</button><div id="msg"></div></main>
 <script>
-const F=['x_user','cookies_file','sync_folder','fetch_time'];
+const F=['x_user','cookies_file','ig_collection','ig_cookies_file','sync_folder','fetch_time'];
 const ver=u=>{document.getElementById('ver').textContent=(u.build?'Build '+u.build:'Build: dev')+(u.state==='ready'?' · update ready':u.state==='current'?' · newest':u.state==='failed'?' · couldn’t check':'');
  const b=document.getElementById('upd');b.textContent=u.state==='ready'?'Restart to update':u.state==='checking'||u.state==='downloading'?'Checking…':'Check for updates';};
 fetch('/api/update').then(r=>r.json()).then(ver);
