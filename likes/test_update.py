@@ -48,3 +48,20 @@ def test_apply_from_source_does_nothing(tmp_path):
     u = update.Updater(tmp_path, log=lambda m: None, fetch=fake({"build": 7}))
     u.check()
     assert u.apply() is False   # run from source (not the built program): nothing to swap
+
+
+def test_apply_writes_the_swap_script(tmp_path, monkeypatch):
+    u = update.Updater(tmp_path, log=lambda m: None, fetch=fake({"build": 7}))
+    u.build = 5
+    u.check()
+    u.frozen = True
+    exe = tmp_path / "Downloads" / "X likes.exe"
+    monkeypatch.setattr(update.sys, "executable", str(exe))
+    started = []
+    monkeypatch.setattr(update.subprocess, "Popen", lambda cmd, **k: started.append(cmd))
+    assert u.apply() is True
+    bat = (tmp_path / "update" / "swap.cmd").read_text()
+    assert started and started[0][:2] == ["cmd", "/c"]
+    assert f'move /y "{tmp_path / "update" / "X likes.exe"}" "{exe}"' in bat
+    assert f'start "" "{exe}" --after-update --no-window' in bat
+    assert bat.index("tasklist") < bat.index("move /y") < bat.index("start ")   # waits, swaps, then starts

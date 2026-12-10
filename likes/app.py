@@ -112,7 +112,7 @@ class App:
 
     def restart_to_update(self):
         if self.updater.apply():
-            threading.Timer(0.6, lambda: os._exit(0)).start()   # let the answer get out first
+            threading.Timer(0.8, lambda: os._exit(0)).start()   # let the answer get out first; then the swap runs
             return True
         return False
 

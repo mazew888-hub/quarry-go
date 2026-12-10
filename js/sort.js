@@ -349,7 +349,10 @@ export function createSort(root, { phone, drive, toast }) {
     if (upd && upd.state === 'ready') {
       toast(`Restarting into build ${upd.latest}…`);
       const was = upd.build;
-      try { await fetch('/api/update/apply', { method: 'POST' }); } catch {}
+      try {
+        const r = await fetch('/api/update/apply', { method: 'POST' });
+        if (!r.ok) { const j = await r.json().catch(() => ({})); toast(`Couldn't restart: ${j.error || 'nothing to swap'}`); return; }
+      } catch {}
       for (let i = 0; i < 60; i++) {   // the new build takes over the same address: wait for it, then reload into it
         await new Promise(r => setTimeout(r, 1000));
         try { const u = await (await fetch('/api/update', { cache: 'no-store' })).json(); if (u.build !== was) { location.reload(); return; } } catch {}

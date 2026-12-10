@@ -110,30 +110,45 @@ class Updater:
             self.lock.release()
 
     def apply(self, args=("--no-window",)):
-        """Swaps in the downloaded build and starts it. Returns False if there's nothing to swap."""
+        """Swaps in the downloaded build and starts it. Returns False if there's nothing to swap.
+
+        A small script does the swap once this program has fully closed: the built program runs as two
+        processes (a starter and Python), and Windows won't let a program file be replaced while either
+        holds it. The script waits for both to go, moves the new build into place, and starts it."""
         new = self.pending()
         if not new or not self.frozen:
             return False
         exe = Path(sys.executable)
-        old = exe.with_name(exe.stem + ".old.exe")
-        try:
-            if old.exists():
-                old.unlink()
-        except OSError:
-            pass
-        os.replace(exe, old)            # a running program can be renamed on Windows
-        try:
-            os.replace(new, exe)
-        except OSError:
-            os.replace(old, exe)        # put it back: nothing lost
-            raise
-        (self.dir / "build.json").unlink(missing_ok=True)
-        subprocess.Popen([str(exe), "--after-update", *args], creationflags=NO_WINDOW, close_fds=True)
-        self.log(f"update: restarting into build {self.latest}")
+        pids = sorted({os.getpid(), os.getppid()})
+        log = self.dir / "swap.log"
+        waits = "\r\n".join(
+            f':wait{p}\r\ntasklist /FI "PID eq {p}" /NH | find "{p}" >nul && (ping -n 2 127.0.0.1 >nul & goto wait{p})'
+            for p in pids)
+        script = (
+            "@echo off\r\n"
+            f"{waits}\r\n"
+            "set n=0\r\n"
+            ":move\r\n"
+            f'move /y "{new}" "{exe}" >>"{log}" 2>&1\r\n'
+            "if not errorlevel 1 goto moved\r\n"
+            "set /a n+=1\r\n"
+            "if %n% geq 20 goto moved\r\n"
+            "ping -n 2 127.0.0.1 >nul\r\n"
+            "goto move\r\n"
+            ":moved\r\n"
+            f'start "" "{exe}" --after-update {" ".join(args)}\r\n'
+            f'del "{self.dir / "build.json"}" >nul 2>&1\r\n'
+            '(goto) 2>nul & del "%~f0"\r\n')
+        bat = self.dir / "swap.cmd"
+        bat.write_text(script, encoding="mbcs" if os.name == "nt" else "utf-8")
+        DETACHED = 0x00000008
+        subprocess.Popen(["cmd", "/c", str(bat)], creationflags=NO_WINDOW | DETACHED, close_fds=True,
+                         cwd=str(self.dir))
+        self.log(f"update: closing so build {self.latest} can take over")
         return True
 
     def tidy(self):
-        """After an update: the old program can go now."""
+        """After an update: leftovers of older ways of swapping can go."""
         if self.frozen:
             exe = Path(sys.executable)
             try:
