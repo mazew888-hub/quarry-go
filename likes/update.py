@@ -21,6 +21,18 @@ BASE = f"https://github.com/{REPO}/releases/download/x-likes/"
 VERSION_URL = BASE + "x-likes-version.json"
 EXE_URL = BASE + "X.likes.exe"
 CHECK_EVERY = 4 * 3600
+
+
+def ssl_context():
+    """Trust what Windows trusts. A work network that checks web traffic signs it with the company's own
+    certificate, which Windows knows (IT puts it there) but Python's own list doesn't, so checks failed with
+    CERTIFICATE_VERIFY_FAILED. truststore asks Windows to verify instead; checking is never switched off."""
+    import ssl
+    try:
+        import truststore
+        return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    except ImportError:
+        return ssl.create_default_context()
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
 
@@ -48,7 +60,7 @@ class Updater:
     @staticmethod
     def _urlopen(url, timeout=30):
         req = urllib.request.Request(url, headers={"User-Agent": "X-likes-updater", "Cache-Control": "no-cache"})
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with urllib.request.urlopen(req, timeout=timeout, context=ssl_context()) as r:
             return r.read()
 
     def info(self):

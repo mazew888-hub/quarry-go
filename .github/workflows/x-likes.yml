@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
       - name: Tools
-        run: python -m pip install --upgrade pip gallery-dl pystray pillow pyinstaller pytest
+        run: python -m pip install --upgrade pip gallery-dl pystray pillow pyinstaller pytest truststore
       - name: Tests
         run: python -m pytest likes -q
       - name: Quarry Go's files for the window
@@ -36,7 +36,7 @@ jobs:
         run: >
           pyinstaller --onefile --noconsole --name "X likes" --paths likes
           --add-data "build/web;web" --add-data "build/build.json;." --collect-submodules gallery_dl
-          --hidden-import pystray._win32 likes/app.py
+          --hidden-import pystray._win32 --hidden-import truststore likes/app.py
       - name: Smoke test
         shell: bash
         run: |
