@@ -22,6 +22,7 @@ export function createSort(root, { phone, drive, toast }) {
       <h1>Sort <small class="so-count" id="soCount"></small></h1>
       <label class="btn so-key" id="soBring" for="soPick" aria-label="Bring in" hidden>${I.bring}</label>
       <input type="file" id="soPick" accept=".json,application/json" multiple hidden>
+      <button class="btn so-key so-upd" id="soUpd" aria-label="Check for updates" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v10"/><path d="M7.5 9.5L12 14l4.5-4.5"/><path d="M5 18.5h14"/></svg><span class="so-upd-t"></span></button>
       <button class="btn so-key" id="soRefresh" aria-label="Refresh">${REFRESH_ICON}</button>
       <button class="btn pri so-key" id="soSend" aria-label="Send" hidden>${I.send}<b id="soSendN"></b></button>
     </div>
@@ -319,6 +320,37 @@ export function createSort(root, { phone, drive, toast }) {
   }
   $('soRefresh').onclick = () => desk() ? getLatest() : reload();
   pullToRefresh(root, null, reload);
+
+  // At the desk: the X likes app's own updates (Check for updates; once one's downloaded, Restart to update)
+  let upd = null;
+  function showUpd(u) {
+    upd = u; const b = $('soUpd'); b.hidden = !desk() || !u; if (!u) return;
+    const ready = u.state === 'ready', busy = u.state === 'checking' || u.state === 'downloading';
+    b.classList.toggle('pri', ready); b.classList.toggle('busy', busy); b.classList.toggle('wide', ready);
+    b.querySelector('.so-upd-t').textContent = ready ? 'Restart to update' : '';
+    b.setAttribute('aria-label', ready ? `Restart to update to build ${u.latest}` : busy ? 'Checking for updates' : 'Check for updates');
+    b.title = `Build ${u.build || 'dev'}` + (ready ? ` · build ${u.latest} ready` : u.state === 'current' ? ' · the newest' : '');
+  }
+  async function pollUpd() { try { showUpd(await (await fetch('/api/update', { cache: 'no-store' })).json()); } catch {} }
+  $('soUpd').onclick = async () => {
+    Feel.sound('mouse');
+    if (upd && upd.state === 'ready') {
+      toast(`Restarting into build ${upd.latest}…`);
+      const was = upd.build;
+      try { await fetch('/api/update/apply', { method: 'POST' }); } catch {}
+      for (let i = 0; i < 60; i++) {   // the new build takes over the same address: wait for it, then reload into it
+        await new Promise(r => setTimeout(r, 1000));
+        try { const u = await (await fetch('/api/update', { cache: 'no-store' })).json(); if (u.build !== was) { location.reload(); return; } } catch {}
+      }
+      return;
+    }
+    showUpd({ ...(upd || {}), state: 'checking' });
+    try {
+      const u = await (await fetch('/api/update/check', { method: 'POST' })).json(); showUpd(u);
+      toast(u.state === 'ready' ? `Build ${u.latest} is ready: Restart to update` : u.state === 'current' ? `You're on the newest build (${u.build})` : "Couldn't reach GitHub to check");
+    } catch { pollUpd(); }
+  };
+  if (desk()) { pollUpd(); setInterval(pollUpd, 60000); }
 
   // At the desk: → keeps, ← skips, Ctrl+Z (or Backspace) undoes
   const onKey = e => {

@@ -72,3 +72,17 @@ def test_count_is_every_like_left_not_just_the_file(page, helper):
     page.wait_for_timeout(350); page.click('#soSkip'); page.wait_for_function("/518 left/.test(document.getElementById('soCount').textContent)")
     page.wait_for_timeout(800)
     assert '518 left' in page.inner_text('#soCount')   # and stays there once the app has answered
+
+def test_update_key_at_the_desk(page, helper):
+    page.route('**/api/update', lambda r: r.fulfill(json={'build': 12, 'latest': None, 'state': 'current', 'error': '', 'can_update': True}))
+    page.route('**/api/update/check', lambda r: r.fulfill(json={'build': 12, 'latest': 13, 'state': 'ready', 'error': '', 'can_update': True}))
+    page.goto(URL + '/?desk=1#/sort'); page.wait_for_selector('.so-card')
+    page.wait_for_selector('#soUpd:not([hidden])')
+    assert page.get_attribute('#soUpd', 'aria-label') == 'Check for updates' and page.get_attribute('#soUpd', 'title').startswith('Build 12')
+    page.click('#soUpd')
+    page.wait_for_selector('#soUpd.wide.pri'); assert page.inner_text('#soUpd') == 'Restart to update'
+    page.wait_for_function("document.getElementById('toast').textContent.includes('Build 13 is ready')")
+
+def test_no_update_key_on_the_phone(page):
+    page.goto('http://localhost:8765/#/'); page.wait_for_selector('#reviews.show')
+    assert page.locator('#soUpd').count() == 0 or page.locator('#soUpd').is_hidden()

@@ -28,6 +28,7 @@ if len(sys.argv) > 1 and sys.argv[1] == "--gallery-dl":   # the fetch's child pr
     sys.exit(xfetch.run_gallery_dl(sys.argv[2:]))
 
 import core
+import update
 import xfetch
 
 APP = "X likes"
@@ -37,6 +38,7 @@ WEB = Path(getattr(sys, "_MEIPASS", "")) / "web" if getattr(sys, "frozen", False
 CHECK_ACTIONS_EVERY = 60  # seconds between looks at Quarry Sync for the phone's choices
 
 DEFAULTS = {"x_user": "", "cookies_file": "", "cookies_browser": "", "sync_folder": "", "fetch_time": "08:00",
+            "start_with_windows": "on",
             "machine": socket.gethostname()}
 
 
@@ -86,7 +88,32 @@ class App:
         self.fetching = threading.Lock()
         self.last_auto = (core.read_json(DATA / "auto.json") or {}).get("day")
         self.status = ""
+        self.updater = update.Updater(DATA, log=log)
+        self.updater.tidy()
+        self.notify = lambda msg: None      # the tray fills this in
         self.from_quarry()
+        self.start_with_windows()
+
+    def start_with_windows(self):
+        try:
+            update.set_start_with_windows(self.cfg.get("start_with_windows", "on") != "off")
+        except OSError as e:
+            log(f"start with Windows: {e}")
+
+    def check_updates(self, quiet=True):
+        was = self.updater.state
+        state = self.updater.check()
+        if state == "ready" and (was != "ready" or not quiet):
+            self.notify(f"Update ready (build {self.updater.latest}): Restart to update, in the window or here.")
+        elif not quiet:
+            self.notify({"current": "You're on the newest build.", "failed": "Couldn't reach GitHub to check."}.get(state, state))
+        return state
+
+    def restart_to_update(self):
+        if self.updater.apply():
+            threading.Timer(0.6, lambda: os._exit(0)).start()   # let the answer get out first
+            return True
+        return False
 
     def from_quarry(self):
         """Likes you sorted in Quarry before (and X posts already in its library) aren't offered again."""
@@ -179,9 +206,12 @@ class App:
                 log(f"daily fetch failed: {e}")
 
     def loop(self):
-        last_take = 0
+        last_take, last_update = 0, time.time() - update.CHECK_EVERY + 60   # first look a minute after start
         while True:
             try:
+                if time.time() - last_update > update.CHECK_EVERY:
+                    last_update = time.time()
+                    threading.Thread(target=self.check_updates, daemon=True).start()
                 if time.time() - last_take > CHECK_ACTIONS_EVERY:
                     last_take = time.time()
                     self.take_phone()
@@ -225,6 +255,8 @@ def make_handler(app):
             if u.path == "/api/xlikes":
                 app.take_phone()
                 return self._json(app.publish())
+            if u.path == "/api/update":
+                return self._json(app.updater.info())
             if u.path == "/api/config":
                 return self._json({"config": app.cfg, "missing": app.ready(), "status": app.status,
                                    "x_checked": app.store.x_checked, "left": len(app.store.queue()),
@@ -247,8 +279,15 @@ def make_handler(app):
                     if missing:
                         return self._json({"error": "First set up " + " and ".join(missing) + ": tray icon › Settings."}, 400)
                     return self._json(app.fetch())
+                if u.path == "/api/update/check":
+                    app.check_updates(quiet=True)
+                    return self._json(app.updater.info())
+                if u.path == "/api/update/apply":
+                    ok = app.restart_to_update()
+                    return self._json({**app.updater.info(), "restarting": ok}, 200 if ok else 409)
                 if u.path == "/api/config":
                     app.save_cfg(self._body())
+                    app.start_with_windows()
                     app.publish()
                     return self._json({"config": app.cfg, "missing": app.ready()})
             except Exception as e:  # noqa: BLE001
@@ -283,13 +322,21 @@ button{margin-top:22px;width:100%;height:46px;border:0;border-radius:14px;backgr
 <label>X login: cookies.txt file</label><input id="cookies_file" placeholder="C:\\Users\\you\\Documents\\x cookies.txt"><small>The same file Quarry used (Settings › Logins). Paste its path; Explorer's "Copy as path" is fine.</small>
 <label>Quarry Sync folder</label><input id="sync_folder" placeholder="G:\\My Drive\\Quarry Sync"><small>The folder on Google Drive that Quarry Go saves into.</small>
 <label>Look for new likes every day at</label><input id="fetch_time" placeholder="08:00">
+<label style="display:flex;gap:10px;align-items:center;text-transform:none;letter-spacing:0;font-size:14px;color:#e8e6e3"><input type="checkbox" id="sww" style="width:20px;height:20px;box-shadow:none"> Start with Windows (in the tray, so 8 am is never missed)</label>
+<div style="display:flex;gap:10px;align-items:center;margin-top:18px"><span id="ver" style="flex:1;color:#9a9ca3;font-size:13px"></span><button id="upd" type="button" style="margin:0;width:auto;padding:0 16px;height:38px;background:#2a2d33">Check for updates</button></div>
 <button id="save">Save</button><div id="msg"></div></main>
 <script>
 const F=['x_user','cookies_file','sync_folder','fetch_time'];
-const show=j=>{for(const k of F)document.getElementById(k).value=j.config[k]||'';
+const ver=u=>{document.getElementById('ver').textContent=(u.build?'Build '+u.build:'Build: dev')+(u.state==='ready'?' · update ready':u.state==='current'?' · newest':u.state==='failed'?' · couldn’t check':'');
+ const b=document.getElementById('upd');b.textContent=u.state==='ready'?'Restart to update':u.state==='checking'||u.state==='downloading'?'Checking…':'Check for updates';};
+fetch('/api/update').then(r=>r.json()).then(ver);
+document.getElementById('upd').onclick=async()=>{const u=await (await fetch('/api/update')).json();
+ if(u.state==='ready'){await fetch('/api/update/apply',{method:'POST'});document.getElementById('ver').textContent='Restarting…';setTimeout(()=>location.reload(),6000);return;}
+ ver({...u,state:'checking'});ver(await (await fetch('/api/update/check',{method:'POST'})).json());};
+const show=j=>{document.getElementById('sww').checked=(j.config.start_with_windows||'on')!=='off';for(const k of F)document.getElementById(k).value=j.config[k]||'';
  document.getElementById('msg').textContent=j.missing.length?'Still needed: '+j.missing.join(', '):'All set. Sorting opens from the tray icon.';};
 fetch('/api/config').then(r=>r.json()).then(show);
-document.getElementById('save').onclick=async()=>{const b={};for(const k of F)b[k]=document.getElementById(k).value;
+document.getElementById('save').onclick=async()=>{const b={start_with_windows:document.getElementById('sww').checked?'on':'off'};for(const k of F)b[k]=document.getElementById(k).value;
  show(await (await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)})).json());};
 </script>"""
 
@@ -340,20 +387,37 @@ def tray(app):
                 icon.notify(str(e)[:200], APP)
         threading.Thread(target=run, daemon=True).start()
 
+    app.notify = lambda msg: icon_ref[0] and icon_ref[0].notify(msg[:240], APP)
+    icon_ref = [None]
+
+    def check(icon, _item):
+        threading.Thread(target=lambda: app.check_updates(quiet=False), daemon=True).start()
+
     menu = pystray.Menu(
         pystray.MenuItem("Sort likes", lambda i, _: open_window(), default=True),
         pystray.MenuItem("Get latest", latest),
         pystray.MenuItem("Settings", lambda i, _: open_window("/settings")),
         pystray.MenuItem("Open the ready list folder", lambda i, _: os.startfile(str(Path(app.cfg["sync_folder"]) / "ready"))
                          if app.sync_ok() and hasattr(os, "startfile") else None),
+        pystray.Menu.SEPARATOR,
+        pystray.MenuItem(lambda _i: f"Restart to update (build {app.updater.latest})" if app.updater.state == "ready"
+                         else "Check for updates", lambda i, it: app.restart_to_update() if app.updater.state == "ready" else check(i, it)),
+        pystray.MenuItem(lambda _i: f"Build {app.updater.build or 'dev'}", None, enabled=False),
         pystray.MenuItem("Quit", lambda i, _: (i.stop(), os._exit(0))))
-    pystray.Icon("xlikes", img, APP, menu).run()
+    icon = pystray.Icon("xlikes", img, APP, menu)
+    icon_ref[0] = icon
+    icon.run()
 
 
 def main():
-    try:
-        server = ThreadingHTTPServer(("127.0.0.1", PORT), None)
-    except OSError:
+    server = None
+    for _ in range(40 if "--after-update" in sys.argv else 1):   # after an update the old one is still letting go
+        try:
+            server = ThreadingHTTPServer(("127.0.0.1", PORT), None)
+            break
+        except OSError:
+            time.sleep(0.5)
+    if server is None:
         open_window()   # already running: just show it
         return
     app = App()

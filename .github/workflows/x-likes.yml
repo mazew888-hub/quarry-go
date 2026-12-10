@@ -26,10 +26,16 @@ jobs:
           cp -r index.html manifest.webmanifest sw.js js css build/web/
           for d in icon icons img fonts; do [ -d "$d" ] && cp -r "$d" build/web/ || true; done
           ls build/web
+      - name: Build number
+        shell: bash
+        run: |
+          echo "{\"build\": ${{ github.run_number }}, \"sha\": \"${GITHUB_SHA::7}\"}" > build/build.json
+          cp build/build.json build/x-likes-version.json
+          cat build/build.json
       - name: Build
         run: >
           pyinstaller --onefile --noconsole --name "X likes" --paths likes
-          --add-data "build/web;web" --collect-submodules gallery_dl
+          --add-data "build/web;web" --add-data "build/build.json;." --collect-submodules gallery_dl
           --hidden-import pystray._win32 likes/app.py
       - name: Smoke test
         shell: bash
@@ -41,4 +47,5 @@ jobs:
         run: |
           gh release view x-likes >/dev/null 2>&1 || gh release create x-likes --title "X likes" --notes "The X likes app for Windows. Download X.likes.exe and run it."
           gh release upload x-likes "dist/X likes.exe" --clobber
-          gh release edit x-likes --notes "The X likes app for Windows, built from ${GITHUB_SHA::7}. Download X.likes.exe and run it."
+          gh release upload x-likes build/x-likes-version.json --clobber
+          gh release edit x-likes --notes "The X likes app for Windows, build ${{ github.run_number }} (${GITHUB_SHA::7}). Download X.likes.exe and run it; after that it updates itself."
