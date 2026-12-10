@@ -133,7 +133,9 @@ export async function bringIn(files) {
 }
 // The X likes app's file: the queue, and how far it has carried out this phone's choices.
 async function takeX(f) {
-  snapX = { status: { written: f.written || null, x_checked: f.x_checked || null, machine: f.machine || '' },
+  const inFile = ((f.xqueue && f.xqueue.posts) || []).length;
+  snapX = { status: { written: f.written || null, x_checked: f.x_checked || null, machine: f.machine || '',
+                      left: Number.isFinite(f.left) ? f.left : inFile, inFile },
             xqueue: f.xqueue || { posts: [] }, sig: f.sig || null };
   await S.kvSet('snapX', snapX);
   const a = f.applied && f.applied[await phoneId()];

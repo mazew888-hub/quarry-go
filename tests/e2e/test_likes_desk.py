@@ -7,13 +7,14 @@ ROOT = Path(__file__).resolve().parents[2]
 URL = 'http://127.0.0.1:47321'
 
 @pytest.fixture
-def helper(tmp_path):
+def helper(tmp_path, request):
+    n = getattr(request, 'param', 3)
     data, sync = tmp_path / 'data', tmp_path / 'Quarry Sync'
     data.mkdir(); (sync / 'phone' / 'actions').mkdir(parents=True)
     cookies = tmp_path / 'cookies.txt'; cookies.write_text('# test')
     (data / 'config.json').write_text(json.dumps({'x_user': 'asher_harman', 'cookies_file': str(cookies), 'sync_folder': str(sync), 'fetch_time': '23:59'}))
     posts = {}
-    for i in range(3):
+    for i in range(n):
         posts[str(100 + i)] = {'id': str(100 + i), 'url': f'https://x.com/artist/status/{100 + i}', 'author': 'artist', 'author_name': 'An Artist',
                                'text': f'post {i}', 'date': '2026-12-01', 'status': 'new', 'seen': 1000 - i, 'decided': None,
                                'media': [{'type': 'photo', 'url': f'{URL}/tests/fixtures/phone/x{i}.jpg', 'poster': None}]}
@@ -60,3 +61,14 @@ def test_settings_page_and_get_latest_needs_setup(page, helper):
     page.goto(URL + '/?desk=1#/sort'); page.wait_for_selector('.so-card')
     page.click('#soRefresh')
     page.wait_for_function("document.getElementById('toast').textContent.includes('First set up')", timeout=8000)
+
+
+@pytest.mark.parametrize('helper', [520], indirect=True)
+def test_count_is_every_like_left_not_just_the_file(page, helper):
+    """Only the newest 500 travel in the file; the count is all 520, and goes down with every choice."""
+    page.goto(URL + '/?desk=1#/sort')
+    page.wait_for_function("/520 left/.test(document.getElementById('soCount').textContent)", timeout=15000)
+    page.click('#soKeep'); page.wait_for_function("/519 left/.test(document.getElementById('soCount').textContent)")
+    page.wait_for_timeout(350); page.click('#soSkip'); page.wait_for_function("/518 left/.test(document.getElementById('soCount').textContent)")
+    page.wait_for_timeout(800)
+    assert '518 left' in page.inner_text('#soCount')   # and stays there once the app has answered

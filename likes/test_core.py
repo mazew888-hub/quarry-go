@@ -49,7 +49,7 @@ def test_publish_writes_only_on_change_and_survives_restart(tmp_path):
     s.add_post(post(1)); s.add_post(post(2))
     pf = core.publish(s, sync)
     f = sync / "phone" / core.X_BUNDLE
-    assert pf["kind"] == "x-likes" and [p["id"] for p in pf["xqueue"]["posts"]] == ["1", "2"]
+    assert pf["kind"] == "x-likes" and [p["id"] for p in pf["xqueue"]["posts"]] == ["1", "2"] and pf["left"] == 2
     assert f.read_text(encoding="utf-8").startswith('{"sig":')   # Quarry Go checks the first bytes
     mtime = f.stat().st_mtime_ns
     core.publish(s, sync)
@@ -113,3 +113,14 @@ def test_fetch_needs_setup(tmp_path):
             assert msg in str(e)
         else:
             raise AssertionError("should need setup")
+
+
+def test_left_counts_beyond_the_cap(tmp_path, monkeypatch):
+    monkeypatch.setattr(core, "QUEUE_CAP", 3)
+    s = core.Store(tmp_path)
+    for i in range(10):
+        s.add_post(post(i))
+    pf = s.phone_file()
+    assert len(pf["xqueue"]["posts"]) == 3 and pf["left"] == 10
+    s.apply("p", [{"n": 1, "op": "keep", "id": "0"}])
+    assert s.phone_file()["left"] == 9

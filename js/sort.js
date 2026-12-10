@@ -96,7 +96,9 @@ export function createSort(root, { phone, drive, toast }) {
   function render() {
     if (!root.classList.contains('show')) return;
     const v = phone.current(), q = v.queue, st = v.xstatus || v.status;
-    $('soCount').textContent = q.length ? `${q.length} left` : '';
+    // all that's left, not just what's in the file: only the newest 500 travel, the rest wait on the PC
+    const x = v.xstatus, total = x && Number.isFinite(x.left) ? Math.max(q.length, x.left - ((x.inFile || 0) - q.length)) : q.length;
+    $('soCount').textContent = q.length ? `${total.toLocaleString()} left` : '';
     $('soCount').hidden = !q.length;
     $('soUndo').disabled = !history.length;
     const file = byFile(), unsent = phone.unsentCount ? phone.unsentCount() : 0;
@@ -105,7 +107,7 @@ export function createSort(root, { phone, drive, toast }) {
     $('soSend').hidden = !file || !unsent; $('soSendN').textContent = unsent; $('soSend').setAttribute('aria-label', `Send ${unsent}`);
     // how far through the pile: what's been sorted (and not sent yet, or this visit) against what's left
     const done = Math.max(unsent, history.length);
-    $('soBar').style.width = (done + q.length ? Math.round(100 * done / (done + q.length)) : 0) + '%';
+    $('soBar').style.width = (done + total ? Math.round(100 * done / (done + total)) : 0) + '%';
     statusLine($('soStatus'), v, phone, { signedOut: !file && !desk() && state === 'signedout', connect, x: true });
     $('soStatus').style.visibility = file && !st ? 'hidden' : '';
     if (desk() && !q.length) return message('All sorted', `Last looked for new likes ${ago(st && st.x_checked)}. The X likes app looks again at 8 am.`, { label: 'Get latest', run: getLatest });

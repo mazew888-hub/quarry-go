@@ -184,7 +184,9 @@ class Store:
         comes first, so Quarry Go can tell from the first bytes that nothing changed."""
         posts = [{k: p[k] for k in ("id", "url", "author", "author_name", "text", "date", "media")}
                  for p in self.queue()[:QUEUE_CAP]]
-        body = {"xqueue": {"version": VERSION, "posts": posts}, "applied": self.applied, "x_checked": self.x_checked}
+        # left: every like still to sort. Only the newest QUEUE_CAP travel in the file; the phone counts from this.
+        body = {"xqueue": {"version": VERSION, "posts": posts}, "left": len(self.queue()), "applied": self.applied,
+                "x_checked": self.x_checked}
         sig = hashlib.sha1(_dumps(body).encode("utf-8")).hexdigest()
         return {"sig": sig, "kind": "x-likes", "version": VERSION, "written": iso_now(), "machine": machine, **body}
 
