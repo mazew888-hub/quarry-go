@@ -34,7 +34,7 @@
   <header class="ui fcard" id="top">
     <button class="btn key" id="back" aria-label="Back"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
     <div class="pt"><div class="pn" id="pName"></div><div class="ps" id="pSub"></div></div>
-    <button class="btn" id="viewBtn" style="display:none">Retimed</button>
+    <button class="btn" id="viewBtn" style="display:none" aria-label="Warp: tap to switch the time warp on or off, hold to peek at the original"><svg class="ic pw" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg><span>Warp</span></button>
     <button class="btn key" id="fsBtn" style="display:none" aria-label="Full screen"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
   </header>
   <!-- iPad: a side panel holds the modes and their tools; a tab tucks it away -->
@@ -79,6 +79,14 @@
       <div class="list" id="pList"></div>
       <button class="btn pri" id="noteBtn"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4"/></svg><span id="noteBtnTxt">Add note</span></button>
       <button class="btn" id="allNotes" aria-expanded="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg><span id="allNotesTxt">All notes</span></button>
+    </div>
+    <div id="wTabs" hidden><div class="seg"><button id="tabSpeed" class="on">Speed</button><button id="tabCurve">Curve</button></div><span class="svLen" id="svLen"></span></div>
+    <div id="sPanel" hidden>
+      <div class="sRow"><div class="sf" id="sfFollow"><button class="pm l" aria-label="Follow less">−</button><div class="body"><i class="tick"></i><b class="fill"></b><i class="hd"></i><span class="name">Follow</span><span class="cv">›››</span><span class="val"></span></div><button class="pm r" aria-label="Follow more">+</button></div></div>
+      <div class="sCue" id="sCue"><svg width="44" height="16" viewBox="0 0 44 16" aria-hidden="true"><path d="M10 0v10h30M35 5l5 5-5 5"/></svg><span id="sCueTxt">Drag right to rough in the timing</span></div>
+      <div class="sRow"><div class="sf" id="sfPush"><button class="pm l" aria-label="Push less">−</button><div class="body"><i class="tick"></i><b class="fill"></b><i class="hd"></i><span class="name">Push</span><span class="cv">›››</span><span class="val"></span></div><button class="pm r" aria-label="Push more">+</button></div><div class="sf" id="sfDetail"><button class="pm l" aria-label="Detail less">−</button><div class="body"><i class="tick"></i><b class="fill"></b><i class="hd"></i><span class="name">Detail</span><span class="cv">›››</span><span class="val"></span></div><button class="pm r" aria-label="Detail more">+</button></div></div>
+      <div class="sRow"><div class="sf" id="sfOverall"><button class="pm l" aria-label="Overall less">−</button><div class="body"><i class="tick"></i><b class="fill"></b><i class="hd"></i><span class="name">Overall</span><span class="cv">›››</span><span class="val"></span></div><button class="pm r" aria-label="Overall more">+</button></div><div class="sKey" id="sKey"></div></div>
+      <div class="sGraph"><canvas id="sCurve" aria-label="Speed: played frames across, speed up and down from 1x"></canvas></div>
     </div>
     <div id="wPanel" hidden>
       <div class="wBox"><canvas id="wCurve" aria-label="Time warp curve: played frames across, video frames up"></canvas></div>

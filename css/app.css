@@ -800,3 +800,60 @@ body.xt-reveal #sort,body.xt-reveal #tabbar{z-index:45}
 #expVeil #exportAll{width:100%;height:64px;border-radius:18px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
 #expVeil #exportAll .big{font-size:17px}#expVeil #exportAll .sub{color:rgba(255,255,255,.85);font-size:12px}
 #expVeil .expGrid:has(#exportBoth[style*="none"]) #export{grid-column:1/-1}
+
+/* ======== Retime: the speed view (desktop Quarry's, approved for the phone 16 Dec 2026) ======== */
+#dock #wTabs{order:0}#dock #sPanel{order:1}
+#wTabs{display:flex;align-items:center;gap:8px}
+#wTabs[hidden],#sPanel[hidden]{display:none}
+#wTabs .seg{display:flex;background:#1c1e23;border-radius:12px;padding:3px;flex:none}
+#wTabs .seg button{appearance:none;border:0;background:none;font:600 13px/1 Rubik,system-ui;padding:7px 13px;border-radius:9px;color:#8d9099}
+#wTabs .seg button.on{background:#3a3d45;color:#fff}
+.svLen{margin-left:auto;font-size:12.5px;font-weight:700;color:#fff;white-space:nowrap;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis}
+.svLen i{font-style:normal;color:#8d9099;font-weight:600}
+.svLen.orig{color:#8fb0ff}
+#dock.sv #wPanel,#dock.sv #bot,#dock.sv #wTop,#dock.sv #wRows{display:none!important}
+#sPanel{display:flex;flex-direction:column;gap:8px}
+.sRow{display:flex;align-items:center;gap:8px}
+.sf{position:relative;height:38px;border-radius:10px;background:#1f2126;display:flex;align-items:stretch;overflow:hidden;flex:1;min-width:0}
+.sf .pm{appearance:none;border:0;width:30px;flex:none;display:grid;place-items:center;font:400 17px/1 Rubik,system-ui;color:#9a9da5;background:#24262c;position:relative;z-index:2;padding:0}
+.sf .pm.l{border-right:1px solid #18191d}.sf .pm.r{border-left:1px solid #18191d}
+.sf .body{flex:1;min-width:0;position:relative;display:flex;align-items:center;padding:0 10px;touch-action:none}
+.sf .name{position:relative;z-index:2;font-weight:700;font-size:14px;color:#fff}
+.sf .val{position:relative;z-index:2;margin-left:auto;font-weight:700;font-size:13.5px;color:#fff;font-variant-numeric:tabular-nums}
+.sf .fill{position:absolute;top:0;bottom:0;z-index:1;left:50%;width:0}
+.sf .tick{position:absolute;top:0;left:50%;height:5px;width:1px;background:rgba(255,255,255,.35);z-index:1}
+.sf .hd{position:absolute;top:0;bottom:0;left:50%;width:1px;background:#fff;z-index:3}
+.sf .hd::after{content:"";position:absolute;left:-1px;top:50%;width:3px;height:18px;margin-top:-9px;border-radius:2px;background:#fff}
+.sf .cv{display:none;position:absolute;left:calc(50% + 14px);z-index:2;color:#FF9A4A;font-weight:800;letter-spacing:3px}
+.sf.waiting{opacity:.42;pointer-events:none}
+.sf.fresh{outline:1.5px solid rgba(255,255,255,.75);outline-offset:-1.5px}
+.sf.fresh .fill{left:50%;width:50%!important;background:linear-gradient(90deg,rgba(255,138,60,.32),rgba(255,138,60,.04))!important}
+.sf.fresh .cv{display:block}
+.sf.fresh .pm.l{color:#55575e}.sf.fresh .pm.r{color:#fff;font-weight:700}
+.sCue{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#fff;margin:-1px 0 1px}
+.sCue[hidden]{display:none}
+.sCue svg{fill:none;stroke:#FF9A4A;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.sKey{width:118px;flex:none;display:flex;align-items:center;justify-content:flex-end;gap:6px;font-size:12.5px;font-weight:700;white-space:nowrap;color:#fff;font-variant-numeric:tabular-nums}
+.sKey i{width:8px;height:8px;border-radius:50%;background:#FF8A3C}
+.sKey i.slow{background:#7FA8FF}
+.sKey:empty{visibility:hidden}
+.sGraph{height:212px;position:relative}
+#sCurve{width:100%;height:100%;display:block;touch-action:none}
+@media (orientation:landscape) and (max-height:600px){ .sGraph{height:max(120px,calc(100vh - 290px))} #sPanel{gap:6px} .sf{height:34px} }
+/* the Warp button, in the top bar: blue and raised while the warp plays; pressed in, still blue-lettered, while it's off */
+#viewBtn{gap:5px;padding:0 13px;font-weight:700;font-size:15px}
+#viewBtn .pw{width:15px;height:15px;stroke-width:2.8}
+#viewBtn.on{background:linear-gradient(#5079d6,#3a5cae);color:#fff;box-shadow:3px 3px 7px #17181c,-2px -2px 6px #3a3e47}
+#viewBtn:not(.on){background:#24262c;color:#6f9bff;box-shadow:inset 3px 3px 7px #17181c,inset -3px -3px 7px #33363e}
+/* Curve tab: its readout sits under the Speed | Curve tabs; the length lives in that readout there */
+#dock.rt:not(.sv) #bot .readout{top:60px}
+#dock.rt:not(.sv) .svLen{display:none}
+@media (min-width:900px) and (min-height:600px){   /* iPad: the Curve tab's readout shares the tabs' row */
+  #dock.rt:not(.sv) #bot .readout{top:16px}
+  #dock.rt #wTop{margin-right:0}
+}
+@media (orientation:landscape) and (max-height:599px){   /* sideways: the readout keeps the room above the tabs; Speed needs none */
+  #dock.rt:not(.sv) #bot .readout{top:12px}
+  #player #dock.rt.sv{padding-top:12px}
+  #player #dock.rt.sv #wTabs{margin-right:30px}
+}

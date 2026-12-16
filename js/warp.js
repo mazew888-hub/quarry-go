@@ -19,6 +19,7 @@ export function slopes(keys) {
     const sl = p ? (k.y - p.y) / (k.x - p.x) : null, sr = q ? (q.y - k.y) / (q.x - k.x) : null;
     const lin = { in: sl ?? sr ?? 0, out: sr ?? sl ?? 0 };
     if (k.t === 'flat') return { in: 0, out: 0 };
+    if (k.t === 'smooth' && typeof k.s === 'number') return { in: k.s, out: k.s };   // set by the speed view: its speed there
     if (k.t === 'smooth') { const s = p && q ? (q.y - p.y) / (q.x - p.x) : (sl ?? sr ?? 0); return { in: s, out: s }; }
     if (k.t === 'step') return { in: lin.in, out: 0 };
     return lin;
@@ -97,7 +98,7 @@ export function nudgeAfter(keys, x, d) {
 export function nudgeKey(keys, i, d, n) {
   return keys.map((k, j) => j === i ? { ...k, y: Math.max(0, Math.min(n - 1, Math.round(k.y) + d)) } : k);
 }
-export const setTangent = (keys, i, t) => keys.map((k, j) => j === i ? { ...k, t } : k);
+export const setTangent = (keys, i, t) => keys.map((k, j) => { if (j !== i) return k; const { s, ...rest } = k; return { ...rest, t }; });
 // Drag a key: whole frames, between its neighbours; the first key stays on the first frame.
 export function moveKey(keys, i, x, y, n) {
   const p = keys[i - 1], q = keys[i + 1];

@@ -3,6 +3,7 @@
 // and every edit goes back out through onChange with just the fields that changed.
 import { posAtOrAfter, posAtOrBefore } from './retime.js';
 import * as TW from './warp.js';
+import { makeSpeedView } from './speedview.js';
 import { exportVideo, exportFrames, deliver } from './export.js';
 import { standOut, pickAt } from './colours.js';
 import { renderer, roundRect } from './render.js';
@@ -30,6 +31,8 @@ export function openPlayer(root, { media, review = null, name = 'clip', onChange
   let warp = r0.warp && r0.warp.keys && r0.warp.keys.length ? r0.warp.keys.map(k => ({ ...k }))
     : (r0.secs || []).length ? TW.fromSections(frames.length, r0.secs) : null;
   const warped = () => !!warp && !TW.isIdentity(warp, frames.length);
+  // the speed view's settings (speed.js), kept beside the curve they make
+  let smodel = r0.warp && r0.warp.speed ? JSON.parse(JSON.stringify(r0.warp.speed)) : null;
   let retimed = !!r0.retimed && warped();
   let inF = r0.inF ?? null, outF = r0.outF ?? null, rate = r0.rate || 1, pos = r0.pos || 0;
   // How long each frame's drawing holds. Reviews from before holds existed keep their 12 frames.
@@ -42,12 +45,12 @@ export function openPlayer(root, { media, review = null, name = 'clip', onChange
   try { pen = { ...pen, ...JSON.parse(localStorage.getItem('qg_pen') || '{}') }; } catch {}
   pen.pressure = 1;   // Pencil pressure always at full: the most difference between a light and a heavy stroke
   const undoStack = [], redoStack = [];
-  const remember = () => { redoStack.length = 0; undoStack.push({ marks: JSON.parse(JSON.stringify(marks)), holds: { ...holds }, warp: warp && warp.map(k => ({ ...k })) }); if (undoStack.length > 60) undoStack.shift(); };
+  const remember = () => { redoStack.length = 0; undoStack.push({ marks: JSON.parse(JSON.stringify(marks)), holds: { ...holds }, warp: warp && warp.map(k => ({ ...k })), smodel: smodel && JSON.parse(JSON.stringify(smodel)) }); if (undoStack.length > 60) undoStack.shift(); };
   let seq = [0], segAt = [null], cutMarks = [], firstPos = new Int32Array(1), shown = null;
   let stroke = null;   // the line being drawn (stroke.js ink)
   let cur = 0, playing = false, tool = null, drag = null, zoom = 1, panX = 0, panY = 0;
   const changed = (...keys) => {
-    const o = {}; for (const k of keys) o[k] = { marks, warp: warp && { keys: warp }, retimed, inF, outF, rate, pos, holds, trace }[k]; onChange(o);
+    const o = {}; for (const k of keys) o[k] = { marks, warp: warp && (smodel ? { keys: warp, speed: smodel } : { keys: warp }), retimed, inF, outF, rate, pos, holds, trace }[k]; onChange(o);
     if (keys.includes('marks') || keys.includes('holds')) renderList();
   };
   const stage = $('stage');
@@ -584,13 +587,13 @@ export function openPlayer(root, { media, review = null, name = 'clip', onChange
   // the bottom card's height places the mode pill and the tool cards just above it
   function fitDock() { requestAnimationFrame(() => { $('player').style.setProperty('--dockH', $('dock').offsetHeight + 'px'); sizeAll(); clampPan(); draw(); }); }
   $('drawBtn').onclick = () => pick('draw'); $('arrowBtn').onclick = () => pick('arrow'); $('boxBtn').onclick = () => pick('box'); $('circleBtn').onclick = () => pick('circle');
-  const snap = () => ({ marks: JSON.parse(JSON.stringify(marks)), holds: { ...holds }, warp: warp && warp.map(k => ({ ...k })) });
+  const snap = () => ({ marks: JSON.parse(JSON.stringify(marks)), holds: { ...holds }, warp: warp && warp.map(k => ({ ...k })), smodel: smodel && JSON.parse(JSON.stringify(smodel)) });
   $('redo').onclick = () => restore(redoStack.pop(), undoStack);
   $('undo').onclick = () => restore(undoStack.pop(), redoStack);
   function restore(u, other) {
     if (!u) return; other.push(snap());
-    const warpChanged = JSON.stringify(u.warp) !== JSON.stringify(warp);
-    marks = u.marks; holds = u.holds; warp = u.warp;
+    const warpChanged = JSON.stringify(u.warp) !== JSON.stringify(warp) || JSON.stringify(u.smodel ?? null) !== JSON.stringify(smodel ?? null);
+    marks = u.marks; holds = u.holds; warp = u.warp; smodel = u.smodel ?? null;
     if (warpChanged) { retimed = warped() && (retimed || mode === 'retime'); rebuild(); updateRetimeUi(); drawCurve(); changed('warp', 'retimed'); }
     changed('marks', 'holds'); draw(); poke();
   }
@@ -754,7 +757,7 @@ export function openPlayer(root, { media, review = null, name = 'clip', onChange
   }
   function updateRetimeUi() {
     const w = warped(), vb = $('viewBtn'); vb.style.display = w ? '' : 'none';
-    vb.textContent = retimed ? 'Retimed' : 'Original'; vb.classList.toggle('on', retimed);
+    vb.classList.toggle('on', retimed);
     $('exportBoth').style.display = w ? '' : 'none';
     $('export').querySelector('.big').textContent = w ? 'Retimed video' : 'Notes video';
   }
@@ -772,6 +775,7 @@ export function openPlayer(root, { media, review = null, name = 'clip', onChange
     if (open) { setTray(false); setNoteMode(false); undoTo('warpUndoSlot'); mode = 'retime'; } else if (mode === 'retime') mode = null;
     $('wRows').hidden = !open; $('wTop').hidden = !open; $('wPanel').hidden = !open; $('wCap').hidden = !open; $('wInfo').hidden = !open; $('wLen').hidden = !open;
     $('secBtn').classList.toggle('on', open); $('dock').classList.toggle('rt', open);
+    $('wTabs').hidden = !open; showTab(open);
     fitDock();
     if (open) {
       stop();
@@ -781,6 +785,17 @@ export function openPlayer(root, { media, review = null, name = 'clip', onChange
     }
     poke();
   }
+  // Speed and Curve: the speed view first (the broad pass), the curve for the detail
+  let speedTab = true; try { speedTab = localStorage.getItem('qg_rt_tab') !== 'curve'; } catch {}
+  function showTab(open = mode === 'retime') {
+    const sp = open && speedTab;
+    $('sPanel').hidden = !sp; $('dock').classList.toggle('sv', sp);
+    $('tabSpeed').classList.toggle('on', speedTab); $('tabCurve').classList.toggle('on', !speedTab);
+    if (sp) sv.open(); else if (open) requestAnimationFrame(() => { sizeCurve(); drawCurve(); });
+  }
+  const pickTab = speed => { if (speedTab === speed) return; speedTab = speed; try { localStorage.setItem('qg_rt_tab', speed ? 'speed' : 'curve'); } catch {} showTab(); fitDock(); };
+  $('tabSpeed').onclick = () => pickTab(true);
+  $('tabCurve').onclick = () => pickTab(false);
   // Every change to the curve goes through here: undo, the timeline, the panel and the saved review.
   function setWarp(keys, { keepPos = true, sel } = {}) {
     if (!keys) return;
@@ -796,7 +811,15 @@ export function openPlayer(root, { media, review = null, name = 'clip', onChange
   // picked key counts, so the tools don't light up and grey out as the playhead passes each key.
   const selIndex = () => selKey >= 0 && selKey < (warp || []).length ? selKey : (warp && !playing ? TW.keyAt(warp, pos) : -1);
   $('secBtn').onclick = () => setWarpMode(mode !== 'retime');
-  $('viewBtn').onclick = () => setView(!retimed);
+  // Warp: a tap switches the time warp on or off; holding it shows the other one until you let go
+  { const vb = $('viewBtn'); let hold = null;
+    on(vb, 'pointerdown', e => { if (e.button) return; const h = { peek: false }; hold = h; h.t = setTimeout(() => { if (hold !== h) return; h.peek = true; setView(!retimed); navigator.vibrate && navigator.vibrate(10); }, 280); });
+    const end = () => { const h = hold; hold = null; if (!h) return; clearTimeout(h.t); h.done = true; if (h.peek) setView(!retimed); else setView(!retimed); vb.dataset.tapped = '1'; };
+    on(vb, 'pointerup', end); on(vb, 'pointercancel', () => { const h = hold; hold = null; if (h) { clearTimeout(h.t); if (h.peek) setView(!retimed); } });
+    on(vb, 'pointerleave', () => { const h = hold; if (h && h.peek) { hold = null; setView(!retimed); } });
+    on(vb, 'contextmenu', e => e.preventDefault());
+    vb.onclick = e => { if (e.detail === 0) setView(!retimed); };   // the keyboard
+  }
   $('wKey').onclick = () => { const k = TW.setKey(warp, pos); setWarp(k, { sel: TW.keyAt(k, pos) }); };
   $('wLeft').onclick = () => { const k = TW.nudgeAfter(warp, pos, -1); if (k) setWarp(k); else status('Nothing after the playhead can move sooner', 0), setTimeout(() => status(''), 1600); };
   $('wRight').onclick = () => { const k = TW.nudgeAfter(warp, pos, 1); if (k) setWarp(k); else status('No keys after the playhead', 0), setTimeout(() => status(''), 1600); };
@@ -813,7 +836,7 @@ export function openPlayer(root, { media, review = null, name = 'clip', onChange
   $('secSpan').onclick = () => { closeSheets(); const k = TW.resetSpan(warp, pos); if (k) setWarp(k, { sel: -1 }); else status('This span already plays at real time', 0), setTimeout(() => status(''), 1600); };
   // Reset the curve: every key stays on its video frame, all at real time, plain linear
   $('secReset').onclick = () => { closeSheets(); setWarp(TW.resetAll(warp), { sel: -1 }); };
-  $('secClearAll').onclick = () => { closeSheets(); inF = outF = null; setWarp(TW.identity(frames.length), { sel: -1 }); };
+  $('secClearAll').onclick = () => { closeSheets(); inF = outF = null; setWarp(TW.identity(frames.length), { sel: -1 }); smodel = null; sv.reset(); changed('warp'); drawCurve(); };
   $('wFrame').onclick = () => { wView = wView ? null : TW.frameView(warp, pos); drawCurve(); };
 
   // the curve: played frames across, video frames up; the faint diagonal is the original timing
@@ -826,6 +849,7 @@ export function openPlayer(root, { media, review = null, name = 'clip', onChange
   }
   const CX = (v, x) => (x - v.x0) / (v.x1 - v.x0) * wc.width, CY = (v, y) => wc.height - (y - v.y0) / (v.y1 - v.y0) * wc.height;
   function drawCurve() {
+    if (mode === 'retime' && speedTab) { sv.render(); return; }
     if ($('wPanel').hidden || !warp) return;
     const d = devicePixelRatio || 1, w = wc.width, h = wc.height, v = curveView(), f = TW.sampler(warp);
     wc.dataset.view = [v.x0, v.x1, v.y0, v.y1].map(n => Math.round(n * 10) / 10).join(',');   // for tests
@@ -926,6 +950,20 @@ export function openPlayer(root, { media, review = null, name = 'clip', onChange
   const wLift = e => { wTouch.delete(e.pointerId); if (wPinch) { if (wTouch.size < 2) wPinch = null; return true; } return false; };
   on(wc, 'pointerup', e => { if (!wLift(e)) wEnd(); });
   on(wc, 'pointercancel', e => { if (wLift(e)) return; if (wDrag && wDrag.moved) wEnd(); wDrag = null; });
+
+  // the Speed tab (speedview.js): it hands back a speed model and the warp keys that play it
+  const sv = makeSpeedView({
+    frames, W, H, loaded: media.done, n: () => frames.length, warp: () => warp, pos: () => pos, retimed: () => retimed, playing: () => playing,
+    model: () => smodel,
+    setPos(p) { stop(); pos = Math.max(0, Math.min(seq.length - 1, p)); draw(); sv.render(); changed('pos'); },
+    apply(md, keys, { undo = false, save = true } = {}) {
+      if (undo) remember();
+      smodel = md; warp = keys; retimed = true; rebuild();
+      if (inF != null) inF = Math.min(inF, seq.length - 1); if (outF != null) outF = Math.min(outF, seq.length - 1);
+      updateRetimeUi(); draw(); sv.render();
+      if (save) changed('warp', 'retimed', 'pos', 'inF', 'outF');
+    },
+  });
 
   // Shape: Hold, Cut or a speed over In-Out (played frames), as keys on the curve
   let range = null;

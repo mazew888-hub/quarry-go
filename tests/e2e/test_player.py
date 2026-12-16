@@ -104,7 +104,7 @@ def test_retime_sections(page):
     open_clip(page); loaded(page)
     make_sections(page)
     assert fr(page).split('/ ')[1].split(' ')[0] == '73'
-    assert page.inner_text('#viewBtn') == 'Retimed'
+    assert 'on' in page.get_attribute('#viewBtn', 'class').split()
 
 def test_exports(page, tmp_path):
     open_clip(page); loaded(page)
@@ -417,7 +417,7 @@ def test_time_warp_keys_and_nudges(page):
     page.click('#wDel'); assert len(warp_keys(page)) == 2
     page.click('#undo'); assert len(warp_keys(page)) == 3
     page.click('#secBtn')
-    assert page.inner_text('#viewBtn') == 'Retimed'
+    assert 'on' in page.get_attribute('#viewBtn', 'class').split()
 
 def test_frame_keys_and_drag(page):
     open_clip(page); loaded(page); page.click('#secBtn')
@@ -436,7 +436,7 @@ def test_frame_keys_and_drag(page):
 def test_old_sections_open_as_a_curve(page):
     page.goto(f'{BASE}?test=player&clip=clip.webm&secs=' + '[{"a":5,"b":9,"type":"hold"}]')
     page.wait_for_selector('#player', state='visible'); loaded(page)
-    assert page.inner_text('#viewBtn') == 'Retimed'
+    assert 'on' in page.get_attribute('#viewBtn', 'class').split()
     page.click('#secBtn')
     step(page, 7); assert '· fr 6' in fr(page)     # played frame 8 shows the held video frame 6
 
