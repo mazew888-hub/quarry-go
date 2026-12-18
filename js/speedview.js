@@ -6,6 +6,7 @@ import * as SP from './speed.js';
 import * as TW from './warp.js';
 
 const $ = id => document.getElementById(id);
+const KEYMODE = '#3EE0B6';   // a key picked to move (double tap): its own highlight
 const OR = '#FF9A4A', BL = '#7FA8FF', BROWN = '#6a4630', BLUE = '#344a70', GREY = '#5b5d63';
 const OFF = 36, GL = 42, GR = 6, MOTH = 18;   // room for the Key pill; the axis labels' gutter; the Motion strip
 
@@ -13,6 +14,7 @@ export function makeSpeedView(ctx) {
   // ctx: { frames, W, H, n(), warp(), pos(), setPos(p), retimed(), playing(), model(), loaded,
   //        apply(model, keys, { undo, save }) }
   const cvs = $('sCurve'), g = cvs.getContext('2d');
+  let selMode = 'ease', lastTap = { f: null, t: 0 };   // one tap: the key's tangent handles; two: move the key itself
   let motion = null, reading = false, selF = null, view = { z: 1, tx: 0, ty: 0 }, frozenR = null;
   let drag = null, pinch = null; const touches = new Map();
 
@@ -58,7 +60,7 @@ export function makeSpeedView(ctx) {
   const FIELDS = {
     sfFollow: { get: m => m.follow, lo: () => -20, hi: () => 20, set: (m, k) => firstMove({ ...m, follow: k }),
       t: k => k / 20, fromT: t => Math.round(t * 20), fmt: k => k ? `${k > 0 ? '+' : '−'}${Math.abs(k) * 5}%` : '' },
-    sfPush: { get: m => m.push, lo: () => -20, hi: () => 20, set: (m, k) => ({ ...m, push: k }),
+    sfPush: { nudge: true, get: m => m.push, lo: () => -20, hi: () => 20, set: (m, k) => ({ ...m, push: k }),
       t: k => k / 20, fromT: t => Math.round(t * 20), fmt: k => k ? `${k > 0 ? '+' : '−'}${Math.abs(k) * 5}%` : '' },
     sfDetail: { grey: true, get: m => m.detail ?? defDetail(), lo: () => motion ? SP.detailRange(motion).min : 1, hi: () => motion ? SP.detailRange(motion).max : 1,
       set: (m, k) => ({ ...m, detail: k }),
@@ -70,21 +72,32 @@ export function makeSpeedView(ctx) {
   };
   for (const [id, F] of Object.entries(FIELDS)) {
     const el = $(id), body = el.querySelector('.body');
+    // the track: the part of the control right of its name (the colour and the handle never go under the name)
+    const trk = document.createElement('span'); trk.className = 'trk';
+    for (const c of ['.tick', '.fill', '.hd', '.cv']) trk.appendChild(el.querySelector(c));
+    body.insertBefore(trk, body.firstChild);
     const setK = (k, opts) => { const md = model(); k = SP.stepField(k, 0, F.lo(), F.hi()); if (k === F.get(md)) return false; apply(F.set(md, k), opts); return true; };
-    el.querySelector('.pm.l').onclick = () => setK(F.get(model()) - 1, { undo: true, save: true });
-    el.querySelector('.pm.r').onclick = () => setK(F.get(model()) + 1, { undo: true, save: true });
+    const tap = d => F.nudge ? apply(SP.bakePush({ ...model(), push: d }), { undo: true, save: true }) : setK(F.get(model()) + d, { undo: true, save: true });
+    el.querySelector('.pm.l').onclick = () => tap(-1);
+    el.querySelector('.pm.r').onclick = () => tap(1);
     let d = null;
-    const kAt = e => { const r = body.getBoundingClientRect(); return F.fromT(Math.max(-1, Math.min(1, (e.clientX - r.left - r.width / 2) / (r.width / 2)))); };
+    const kAt = e => { const r = trk.getBoundingClientRect(); return F.fromT(Math.max(-1, Math.min(1, (e.clientX - r.left - r.width / 2) / (r.width / 2)))); };
     body.addEventListener('pointerdown', e => { if (!motion) return; try { body.setPointerCapture(e.pointerId); } catch {} d = { x: e.clientX, moved: false, first: true }; });
     body.addEventListener('pointermove', e => {
       if (!d) return; if (!d.moved && Math.abs(e.clientX - d.x) < 4) return;
       d.moved = true; const changed = setK(kAt(e), { undo: d.first, save: false }); if (changed) d.first = false;
     });
-    const up = () => { if (d && d.moved && !d.first) ctx.apply(model(), ctx.warp(), { undo: false, save: true }); d = null; };
+    const up = () => {
+      if (d && d.moved && !d.first) { if (F.nudge) apply(SP.bakePush(model()), { undo: false, save: true }); else ctx.apply(model(), ctx.warp(), { undo: false, save: true }); }
+      else if (d && F.nudge && model().push) apply(SP.bakePush(model()), { undo: false, save: true });
+      d = null;
+    };
     body.addEventListener('pointerup', up); body.addEventListener('pointercancel', up);
   }
   function showField(id, k, opts = {}) {
-    const F = FIELDS[id], el = $(id), t = F.t(k), fill = el.querySelector('.fill'), hd = el.querySelector('.hd'), val = el.querySelector('.val');
+    const F = FIELDS[id], el = $(id), nm = el.querySelector('.name');
+    if (nm.offsetWidth) el.querySelector('.body').style.setProperty('--nl', nm.offsetWidth + 'px');
+    const t = F.t(k), fill = el.querySelector('.fill'), hd = el.querySelector('.hd'), val = el.querySelector('.val');
     const col = F.grey ? GREY : t > 0 ? BROWN : BLUE;
     fill.style.left = `${t >= 0 ? 50 : 50 + t * 50}%`; fill.style.width = `${Math.abs(t) * 50}%`; fill.style.background = col;
     hd.style.left = `calc(${50 + t * 50}% - ${t >= 0 ? (t > 0.98 ? 2 : 0) : 0}px)`;
@@ -152,6 +165,11 @@ export function makeSpeedView(ctx) {
     view.ty = Math.min(OFF - OFF * z, Math.max(y1 - y1 * z, view.ty));
   }
   function selected() { return selF == null ? null : keys().find(k => k.f === selF) || null; }
+  // the picked key's tangent handles: where its ease ends on each side (played frames)
+  function handles(k) {
+    const ks = keys(), i = ks.findIndex(x => x.f === k.f); if (i < 0) return null;
+    return { L: xOfF(k.f - SP.easeOf(ks, n(), i, 'L')), R: xOfF(k.f + SP.easeOf(ks, n(), i, 'R')) };
+  }
 
   // ---------- draw
   function render() {
@@ -192,10 +210,16 @@ export function makeSpeedView(ctx) {
       g.beginPath(); g.arc(px, py, on ? 5 : 4, 0, 7); g.fillStyle = on || k.hand ? c : '#26282e'; g.fill(); g.strokeStyle = c; g.lineWidth = 1.8; g.stroke();
       if (on) {
         cvs.dataset.selY = py.toFixed(1);
-        g.beginPath(); g.arc(px, py, 9, 0, 7); g.strokeStyle = '#fff'; g.lineWidth = 1.6; g.stroke();
-        g.globalAlpha = (off ? 0.28 : 1) * 0.6; g.strokeStyle = c; g.lineWidth = 1; g.beginPath(); g.moveTo(px - 24, py); g.lineTo(px + 24, py); g.stroke(); g.globalAlpha = off ? 0.28 : 1;
-        g.strokeStyle = c; g.lineWidth = 2; g.lineCap = 'round'; g.lineJoin = 'round';
-        g.beginPath(); g.moveTo(px - 19, py - 5); g.lineTo(px - 24, py); g.lineTo(px - 19, py + 5); g.moveTo(px + 19, py - 5); g.lineTo(px + 24, py); g.lineTo(px + 19, py + 5); g.stroke();
+        g.beginPath(); g.arc(px, py, 9, 0, 7); g.strokeStyle = selMode === 'key' ? KEYMODE : '#fff'; g.lineWidth = selMode === 'key' ? 2.2 : 1.6; g.stroke();
+        if (selMode === 'key') { delete cvs.dataset.hL; delete cvs.dataset.hR; continue; }
+        const hs = handles(k), a0 = off ? 0.28 : 1;
+        cvs.dataset.hL = Math.min(sx(hs.L), px - 26).toFixed(1); cvs.dataset.hR = Math.max(sx(hs.R), px + 26).toFixed(1);
+        const MINH = 26;   // a fingertip out from the key, however close its neighbours
+        for (const [hx, dir] of [[Math.min(sx(hs.L), px - MINH), -1], [Math.max(sx(hs.R), px + MINH), 1]]) {
+          g.globalAlpha = a0 * 0.45; g.strokeStyle = c; g.lineWidth = 1.5; g.beginPath(); g.moveTo(px + dir * 9, py); g.lineTo(hx, py); g.stroke();
+          g.globalAlpha = a0; g.lineWidth = 3; g.lineCap = 'round'; g.lineJoin = 'round';
+          g.beginPath(); g.moveTo(hx - dir * 5, py - 7); g.lineTo(hx, py); g.lineTo(hx - dir * 5, py + 7); g.stroke();
+        }
       }
     }
     g.globalAlpha = 1;
@@ -253,9 +277,29 @@ export function makeSpeedView(ctx) {
     const p = pt(e); layout();
     if (pill && Math.abs(p.x - pill.x) <= 25 && p.y <= OFF - 8) { drag = { pill: true, x0: p.x, y0: p.y }; return; }
     const R = frozenR ?? fitR(rateFn()), rate = rateFn();
-    let best = null, bd = 22;
+    let best = null, bd = 18, grab = null;
     for (const k of keys()) { const x = xOfF(k.f), dd = Math.hypot(sx(x) - p.x, sy(rate(x), R) - p.y); if (dd < bd) { bd = dd; best = k; } }
-    if (best) { selF = best.f; frozenR = R; drag = { key: { f: best.f, hand: best.hand }, x0: p.x, y0: p.y, moved: false, s0: S(), R }; ctx.setPos(Math.round(xOfF(best.f))); render(); return; }
+    const sk = selected();
+    if (sk && selMode === 'ease') {   // a handle wins unless the key itself is nearer
+      const hs = handles(sk), ky = sy(rate(xOfF(sk.f)), R);
+      const kx = sx(xOfF(sk.f)), at = { L: Math.min(sx(hs.L), kx - 26), R: Math.max(sx(hs.R), kx + 26) };
+      for (const side of ['L', 'R']) { const dd = Math.hypot(at[side] - p.x, ky - p.y); if (dd < 22 && (!best || dd <= bd)) { grab = side; bd = dd; } }
+    }
+    if (grab) {
+      const s0 = S(), ks = keys(), i = ks.findIndex(k => k.f === sk.f);
+      frozenR = R; drag = { ease: grab, key: sk, x0: p.x, y0: p.y, moved: false, s0, R, e0: SP.easeOf(ks, n(), i, grab), f0: s0(clampX(xOfBx((p.x - view.tx) / view.z))) }; return;
+    }
+    if (best) {
+      const now = performance.now(), twice = lastTap.f === best.f && now - lastTap.t < 380;
+      lastTap = { f: best.f, t: now };
+      if (twice) selMode = 'key'; else if (selF !== best.f || selMode !== 'key') selMode = 'ease';
+      selF = best.f; cvs.dataset.mode = selMode;
+      ctx.setPos(Math.round(xOfF(best.f)));
+      // only a key picked with a double tap moves; a single tap never slides it
+      drag = selMode === 'key' ? { key: { f: best.f, hand: best.hand }, x0: p.x, y0: p.y, moved: false, s0: S(), R } : { tapKey: true, x0: p.x, y0: p.y };
+      if (drag.key) frozenR = R;
+      render(); return;
+    }
     drag = { scrub: true, x0: p.x, y0: p.y, moved: false };
   });
   cvs.addEventListener('pointermove', e => {
@@ -268,10 +312,15 @@ export function makeSpeedView(ctx) {
     }
     if (!drag) return; const p = pt(e);
     if (!drag.moved && Math.hypot(p.x - drag.x0, p.y - drag.y0) < 6) return;
-    if (drag.pill) return;
+    if (drag.pill || drag.tapKey) return;
     if (drag.scrub) { drag.moved = true; selF = null; ctx.setPos(clampX(xOfBx((p.x - view.tx) / view.z))); return; }
+    if (drag.ease) {   // a handle: how far that side's ease reaches
+      const f = drag.s0(Math.max(0, Math.min(geo.L - 1, xOfBx((p.x - view.tx) / view.z)))), e = drag.e0 + (drag.ease === 'L' ? drag.f0 - f : f - drag.f0);
+      apply(SP.setEase(model(), motion, drag.key, drag.ease, Math.max(0.5, e)), { undo: !drag.moved, save: false });
+      drag.moved = true; drag.key = { ...drag.key, hand: true }; return;
+    }
     // a key: across moves it to another frame, up and down sets its speed
-    const x = clampX(xOfBx((p.x - view.tx) / view.z)), f = Math.max(1, Math.min(n() - 2, Math.round(drag.s0(x))));
+    const x = clampX(xOfBx((p.x - view.tx) / view.z)), f = Math.max(1, Math.min(n() - 2, Math.round(drag.s0(x) * 100) / 100));
     const v = 2 ** ((geo.mid - (p.y - view.ty) / view.z) * drag.R / geo.half) / SP.overallOf(model());
     const md = SP.moveKeyTo(model(), motion, drag.key, f, v);
     apply(md, { undo: !drag.moved, save: false }); drag.moved = true; drag.key = { f, hand: true }; selF = f;
@@ -283,8 +332,8 @@ export function makeSpeedView(ctx) {
     if (pinch) { if (touches.size < 2) pinch = null; return; }
     const dd = drag; drag = null; if (!dd) return;
     if (dd.pill) { addKey(); return; }
-    if (dd.key) { frozenR = null; if (dd.moved) ctx.apply(model(), ctx.warp(), { undo: false, save: true }); render(); return; }
-    if (dd.scrub && !dd.moved) { selF = null; const p = pt(e); ctx.setPos(clampX(xOfBx((p.x - view.tx) / view.z))); }
+    if (dd.key || dd.ease) { frozenR = null; if (dd.moved) ctx.apply(model(), ctx.warp(), { undo: false, save: true }); render(); return; }
+    if (dd.scrub && !dd.moved) { selF = null; selMode = 'ease'; const p = pt(e); ctx.setPos(clampX(xOfBx((p.x - view.tx) / view.z))); }
   };
   cvs.addEventListener('pointerup', lift);
   cvs.addEventListener('pointercancel', e => { touches.delete(e.pointerId); if (touches.size < 2) pinch = null; if (drag && drag.key) frozenR = null; drag = null; render(); });
@@ -292,10 +341,11 @@ export function makeSpeedView(ctx) {
   // The Key pill: a key where the playhead crosses the curve, so nothing moves
   function addKey() {
     if (!motion) return;
-    const f = Math.max(1, Math.min(n() - 2, Math.round(S()(ctx.pos()))));
+    const f = Math.round(Math.max(1, Math.min(n() - 2, S()(ctx.pos()))) * 100) / 100;
     const md = SP.addHandKey(model(), motion, n(), f);
     if (md === model()) { selF = f; render(); return; }
-    selF = f; apply(md, { undo: true, save: true });
+    selF = SP.keysOf(md, motion).find(k => k.hand && Math.abs(k.f - f) < 0.01)?.f ?? f; apply(md, { undo: true, save: true });
+    ctx.setPos(Math.round(xOfF(selF)));   // the playhead stays on the new key
   }
 
   return {

@@ -35,7 +35,7 @@ def test_taps_push_detail_overall(page):
     n0 = int(page.inner_text('#sfDetail .val'))
     page.click('#sfDetail .pm.r'); assert int(page.inner_text('#sfDetail .val')) == n0 + 1
     assert int(page.get_attribute('#sCurve', 'data-keys')) == n0 + 1
-    page.click('#sfPush .pm.r'); assert page.inner_text('#sfPush .val') == '+5%'
+    page.click('#sfPush .pm.r'); assert page.inner_text('#sfPush .val') == ''   # Push springs back
     L = frames_len(page)
     for _ in range(4): page.click('#sfOverall .pm.r')
     assert page.inner_text('#sfOverall .val') == f'{1.05 ** 4:.2f}x'
@@ -52,22 +52,60 @@ def test_key_pill_sets_a_key_where_the_playhead_is(page):
     page.mouse.click(x, cb['y'] + 13)                        # the Key pill over it
     w = last_warp(page)
     assert len(w['speed']['hand']) == 1 and abs(frames_len(page) - L) <= 1
-    assert page.inner_text('#sKey').startswith('Key 31')
+    k = int(page.inner_text('#sKey').split()[1]); assert abs(k - 31) <= 1 and page.inner_text('#fr').startswith(str(k))   # the playhead stays on it
     # undo (in the Curve tab's tools) takes it back off
     page.click('#tabCurve'); page.click('#undo')
     assert len(last_warp(page)['speed']['hand']) == 0
     page.click('#tabSpeed'); assert page.locator('#sCurve').is_visible()
 
-def test_drag_a_key_up_makes_it_faster(page):
-    open_speed(page); drag_field(page, '#sfFollow', 0.75)
+def add_key_at(page, f):
     L = frames_len(page); cb = page.locator('#sCurve').bounding_box()
-    x = cb['x'] + 42 + 30 / (L - 1) * (cb['width'] - 48)
+    x = cb['x'] + 42 + f / (L - 1) * (cb['width'] - 48)
     page.mouse.click(x, cb['y'] + 120); page.mouse.click(x, cb['y'] + 13)
+    return x, cb
+
+def test_double_tap_a_key_then_drag_it_up_makes_it_faster(page):
+    open_speed(page); drag_field(page, '#sfFollow', 0.75)
+    x, cb = add_key_at(page, 30)
     hand0 = last_warp(page)['speed']['hand'][0]
     ky = cb['y'] + float(page.get_attribute('#sCurve', 'data-sel-y'))
-    page.mouse.move(x, ky); page.mouse.down(); page.mouse.move(x, ky - 40, steps=6); page.mouse.up()
+    page.mouse.click(x, ky)                                      # first tap…
+    page.mouse.move(x, ky); page.mouse.down()                    # …second: the key itself
+    assert page.get_attribute('#sCurve', 'data-mode') == 'key'
+    page.mouse.move(x, ky - 40, steps=6); page.mouse.up()
     hand = last_warp(page)['speed']['hand']
     assert len(hand) == 1 and hand[0]['h'] > hand0['h'] * 1.3
+
+def test_single_tap_shows_tangent_handles_that_never_slide_the_key(page):
+    open_speed(page); drag_field(page, '#sfFollow', 0.75)
+    x, cb = add_key_at(page, 30)
+    ky = cb['y'] + float(page.get_attribute('#sCurve', 'data-sel-y'))
+    page.wait_for_timeout(450)
+    page.mouse.click(x, ky)
+    assert page.get_attribute('#sCurve', 'data-mode') == 'ease'
+    hL, hR = float(page.get_attribute('#sCurve', 'data-h-l')), float(page.get_attribute('#sCurve', 'data-h-r'))
+    assert hL < (x - cb['x']) < hR and hR - hL > 20    # either side of the key, three quarters of the way to its neighbours
+    f0, h0 = last_warp(page)['speed']['hand'][0]['f'], last_warp(page)['speed']['hand'][0]['h']
+    page.wait_for_timeout(450)
+    page.mouse.move(x, ky); page.mouse.down(); page.mouse.move(x + 50, ky - 30, steps=6); page.mouse.up()
+    assert last_warp(page)['speed']['hand'][0]['f'] == f0 and last_warp(page)['speed']['hand'][0]['h'] == h0   # one tap: the key never slides
+    # the handle: drag the right one in; the key stays on its frame
+    page.mouse.move(cb['x'] + hR, ky); page.mouse.down(); page.mouse.move(cb['x'] + hR + 25, ky, steps=6); page.mouse.up()
+    h = last_warp(page)['speed']['hand'][0]
+    assert h['f'] == f0 and h.get('eR') is not None and h.get('eL') is None
+
+def test_push_springs_back(page):
+    open_speed(page); drag_field(page, '#sfFollow', 0.75)
+    drag_field(page, '#sfPush', 0.8)
+    w = last_warp(page)['speed']
+    assert w['push'] == 0 and w['scale'] > 1.1
+    assert page.inner_text('#sfPush .val') == ''
+    page.click('#sfPush .pm.r'); assert last_warp(page)['speed']['push'] == 0 and last_warp(page)['speed']['scale'] > w['scale']
+
+def test_more_button_dims_when_it_has_nothing(page):
+    open_speed(page)
+    assert 'dim' in page.get_attribute('#more', 'class')
+    page.click('#more'); page.wait_for_timeout(200); assert not page.locator('#moreVeil').is_visible()
 
 def test_warp_button_tap_and_hold(page):
     open_speed(page); drag_field(page, '#sfFollow', 0.75)

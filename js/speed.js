@@ -15,8 +15,12 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const stepField = (k, d, lo, hi) => clamp(Math.round(k + d), lo, hi);
 export const isFresh = m => !m || !m.moved;
 export const overallOf = m => OVERALL_STEP ** ((m && m.overall) || 0);
-export const pushOf = m => 1 + ((m && m.push) || 0) * STEP;   // 0 (flat) .. 2 (twice as far from 1x)
-export function blank() { return { follow: 0, push: 0, detail: null, overall: 0, hand: [], gone: [], moved: false }; }
+// Push is a nudge: while dragged it scales every key from 1x, and on release it bakes into `scale` and springs back
+export const pushOf = m => ((m && m.scale) ?? 1) * (1 + ((m && m.push) || 0) * STEP);
+export const bakePush = m => ({ ...m, scale: Math.max(0.1, Math.min(4, pushOf(m))), push: 0 });
+// A key's ease on each side (its tangent handle), in video frames: by default three quarters of the way to the neighbour
+export const EASE_MAX = 0.75;
+export function blank() { return { follow: 0, push: 0, scale: 1, detail: null, overall: 0, hand: [], gone: [], moved: false }; }
 
 // ---------- the motion read: one number per frame, how much the picture changed since the frame before
 export function motionFromGray(grays) {
@@ -79,46 +83,84 @@ export function keysOf(model, m) {
   const auto = (md.moved || md.detail != null || md.follow ? extrema(m, detail) : [])
     .filter(f => !hand.some(h => h.f === f) && !gone.includes(f))
     .map(f => ({ f, v: followSpeed(m, f, md.follow), hand: false }));
-  const keys = [...auto, ...hand.map(h => ({ f: h.f, v: h.h, hand: true }))].sort((a, b) => a.f - b.f);
+  const keys = [...auto, ...hand.map(h => ({ f: h.f, v: h.h, hand: true, eL: h.eL ?? null, eR: h.eR ?? null }))].sort((a, b) => a.f - b.f);
   return keys.map(k => ({ ...k, v: Math.exp(Math.log(k.v) * pf) }));
 }
 
 // ---------- the speed curve and the warp it plays as
 function knots(keys, n) {
-  const ks = keys.filter(k => k.f > 0 && k.f < n - 1).map(k => ({ f: k.f, v: k.v }));
+  const ks = keys.filter(k => k.f > 0 && k.f < n - 1).map(k => ({ f: k.f, v: k.v, eL: k.eL ?? null, eR: k.eR ?? null }));
   const first = keys.find(k => k.f <= 0), last = keys.find(k => k.f >= n - 1);
   return [{ f: 0, v: first ? first.v : 1 }, ...ks, { f: Math.max(1, n - 1), v: last ? last.v : 1 }];
 }
-// Speed at video frame f (eased between keys, in proportion: ½x and 2x sit the same distance from 1x).
+// Speed at video frame f. Each key eases out to the right and in from the left over its ease widths (in
+// proportion: ½x and 2x sit the same distance from 1x). Where two keys' eases overlap the speed carries from one to
+// the other; as the eases shorten the middle sinks toward 1x, and once they no longer meet it sits at 1x between.
+const herm = (t, p0, p1, m0, m1) => { const t2 = t * t, t3 = t2 * t; return (2 * t3 - 3 * t2 + 1) * p0 + (t3 - 2 * t2 + t) * m0 + (-2 * t3 + 3 * t2) * p1 + (t3 - t2) * m1; };
+const easeW = (e, gap) => Math.max(0.5, Math.min(EASE_MAX * gap, e ?? EASE_MAX * gap));
+export function easeOf(keys, n, i, side) {
+  const K = knots(keys, n), j = K.findIndex(k => k.f === keys[i].f), o = side === 'L' ? K[j - 1] : K[j + 1];
+  const gap = o ? Math.abs(K[j].f - o.f) : 1, e = side === 'L' ? keys[i].eL : keys[i].eR;
+  return easeW(e, gap);
+}
 export function speedFn(keys, n, overall = 1) {
-  const K = knots(keys, n);
+  const K = knots(keys, n).map(k => ({ ...k, L: Math.log(k.v) }));
   return f => {
     if (f <= K[0].f) return K[0].v * overall;
     let i = 0; while (i < K.length - 2 && K[i + 1].f < f) i++;
     const a = K[i], b = K[i + 1]; if (f >= b.f) return b.v * overall;
-    const t = (f - a.f) / (b.f - a.f), w = (1 - Math.cos(Math.PI * t)) / 2;
-    return Math.exp(Math.log(a.v) * (1 - w) + Math.log(b.v) * w) * overall;
+    const gap = b.f - a.f, eR = easeW(a.eR, gap), eL = easeW(b.eL, gap);
+    let L;
+    if (eR + eL <= gap) {   // the eases don't meet: out of a to 1x, 1x, then into b
+      L = f <= a.f + eR ? herm((f - a.f) / eR, a.L, 0, 0, 0) : f >= b.f - eL ? herm((f - b.f + eL) / eL, 0, b.L, 0, 0) : 0;
+    } else {                // they meet at j; the more they overlap, the more the speed carries across
+      const j = a.f + gap * eR / (eR + eL), w = Math.min(1, (eR + eL - gap) / (gap * (2 * EASE_MAX - 1)));
+      const m = (a.L + (b.L - a.L) * eR / (eR + eL)) * w;
+      const s1 = (m - a.L) / (j - a.f), s2 = (b.L - m) / (b.f - j);
+      const s = s1 * s2 > 0 ? 1.5 * 2 * s1 * s2 / (s1 + s2) : 0;
+      L = f <= j ? herm((f - a.f) / (j - a.f), a.L, m, 0, s * (j - a.f)) : herm((f - j) / (b.f - j), m, b.L, s * (b.f - j), 0);
+    }
+    return Math.exp(L) * overall;
   };
 }
-// The time warp that plays the speed curve: a smooth key on each speed key, its slope the speed there.
+// The time warp that plays the speed curve. Keys sit on whole played frames, each placed exactly on the curve (the
+// video frame that has played by then) with the speed there as its slope; where one span can't follow the shape
+// (a short ease, a dip back to 1x) a key goes in between, until what plays is within 3% of what was set.
 // X(f) gives the played frame where video frame f lands.
 export function toWarp(keys, n, overall = 1) {
   if (n <= 1) return { keys: [{ x: 0, y: 0, t: 'linear' }], X: () => 0 };
-  const sp = speedFn(keys, n, overall), h = 0.25, steps = Math.round((n - 1) / h), tab = new Float64Array(steps + 1);
+  const sp = speedFn(keys, n, overall), h = 0.125, steps = Math.round((n - 1) / h), tab = new Float64Array(steps + 1);
   for (let i = 1; i <= steps; i++) tab[i] = tab[i - 1] + h / sp((i - 0.5) * h);
+  // the shot ends on a whole played frame: stretch every played frame by the same hair (under half a frame overall)
+  const last = Math.max(1, Math.round(tab[steps])), k = last / tab[steps];
+  for (let i = 0; i <= steps; i++) tab[i] *= k;
+  const spk = y => sp(y) / k;
   const X = f => { const p = clamp(f, 0, n - 1) / h, i = Math.min(steps - 1, Math.floor(p)); return tab[i] + (tab[i + 1] - tab[i]) * (p - i); };
-  const K = knots(keys, n), last = Math.max(1, Math.round(X(n - 1)));
-  const out = [{ x: 0, y: 0, t: 'smooth', s: sp(0) }];
-  for (const k of K.slice(1, -1)) {
-    const x = Math.round(X(k.f));
-    if (x > out[out.length - 1].x && x < last) out.push({ x, y: k.f, t: 'smooth', s: sp(k.f) });
-  }
-  out.push({ x: last, y: n - 1, t: 'smooth', s: sp(n - 1) });
-  // keep each span's ease from overshooting (and running backwards) where a key's x was rounded
-  for (let i = 0; i < out.length; i++) {
-    const L = i ? (out[i].y - out[i - 1].y) / (out[i].x - out[i - 1].x) : Infinity;
-    const R = i < out.length - 1 ? (out[i + 1].y - out[i].y) / (out[i + 1].x - out[i].x) : Infinity;
-    out[i].s = Math.round(Math.min(out[i].s, 3 * L, 3 * R) * 1e6) / 1e6;
+  const F = x => {   // the video frame that has played by played frame x
+    if (x <= 0) return 0; if (x >= tab[steps]) return n - 1;
+    let lo = 0, hi = steps; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (tab[m] <= x) lo = m; else hi = m; }
+    return (lo + (x - tab[lo]) / (tab[hi] - tab[lo])) * h;
+  };
+  const at = x => { const y = x >= last ? n - 1 : F(x); return { x, y: Math.round(y * 1e4) / 1e4, t: 'smooth', s: Math.round(spk(y) * 1e6) / 1e6 }; };
+  const xs = new Set([0, last]);
+  for (const k of knots(keys, n).slice(1, -1)) { const x = Math.round(X(k.f)); if (x > 0 && x < last) xs.add(x); }
+  let out = [...xs].sort((a, b) => a - b).map(at);
+  const off = (a, b) => {   // how far the span a→b plays from the curve
+    const dx = b.x - a.x; let worst = 0;
+    for (let i = 1; i < 8; i++) {
+      const t = i / 8, d = ((6 * t * t - 6 * t) * a.y + (3 * t * t - 4 * t + 1) * dx * a.s + (-6 * t * t + 6 * t) * b.y + (3 * t * t - 2 * t) * dx * b.s) / dx;
+      worst = Math.max(worst, Math.abs(d / spk(F(a.x + t * dx)) - 1));
+    }
+    return worst;
+  };
+  for (let pass = 0; pass < 8; pass++) {
+    const next = [out[0]]; let added = false;
+    for (let i = 1; i < out.length; i++) {
+      const a = out[i - 1], b = out[i];
+      if (b.x - a.x >= 2 && off(a, b) > 0.03) { next.push(at(Math.round((a.x + b.x) / 2))); added = true; }
+      next.push(b);
+    }
+    out = next; if (!added) break;
   }
   return { keys: out, X };
 }
@@ -127,16 +169,27 @@ export function toWarp(keys, n, overall = 1) {
 // A key at video frame f on the curve as it is, so nothing moves.
 export function addHandKey(model, m, n, f) {
   const md = model || blank(), keys = keysOf(md, m), pf = Math.max(pushOf(md), 0.05);
-  f = Math.round(clamp(f, 1, n - 2));
-  if (keys.some(k => k.f === f && k.hand)) return md;
+  f = Math.round(clamp(f, 1, n - 2) * 100) / 100;   // exactly under the playhead (a played frame can fall between video frames)
+  if (keys.some(k => Math.abs(k.f - f) < 0.01 && k.hand)) return md;
   const v = speedFn(keys, n, 1)(f);
   return { ...md, moved: true, detail: md.detail ?? defaultDetail(m), hand: [...(md.hand || []), { f, h: Math.exp(Math.log(v) / pf) }] };
 }
 // A key moved to video frame f at speed v (before Overall). An auto key becomes a hand key.
 export function moveKeyTo(model, m, key, f, v) {
   const md = model || blank(), pf = Math.max(pushOf(md), 0.05), h = Math.exp(Math.log(clamp(v, 0.05, 20)) / pf);
-  f = Math.round(f);
+  f = Math.round(f * 100) / 100;
+  const was = (md.hand || []).find(x => x.f === key.f && key.hand) || {};
   const hand = (md.hand || []).filter(x => x.f !== key.f && x.f !== f);
   const gone = key.hand ? [...(md.gone || [])] : [...new Set([...(md.gone || []), key.f])];
-  return { ...md, moved: true, detail: md.detail ?? defaultDetail(m), hand: [...hand, { f, h }].sort((a, b) => a.f - b.f), gone };
+  const nk = { f, h }; if (was.eL != null) nk.eL = was.eL; if (was.eR != null) nk.eR = was.eR;
+  return { ...md, moved: true, detail: md.detail ?? defaultDetail(m), hand: [...hand, nk].sort((a, b) => a.f - b.f), gone };
+}
+// A key's tangent handle dragged: its ease on one side ('L' or 'R'), in video frames. An auto key becomes a hand key.
+export function setEase(model, m, key, side, frames) {
+  const md = model || blank(), pf = Math.max(pushOf(md), 0.05);
+  const was = key.hand ? (md.hand || []).find(x => x.f === key.f) : { f: key.f, h: Math.exp(Math.log(key.v) / pf) };
+  const nk = { ...was, ['e' + side]: Math.max(0.5, Math.round(frames * 2) / 2) };
+  const hand = [...(md.hand || []).filter(x => x.f !== key.f), nk].sort((a, b) => a.f - b.f);
+  const gone = key.hand ? [...(md.gone || [])] : [...new Set([...(md.gone || []), key.f])];
+  return { ...md, moved: true, detail: md.detail ?? defaultDetail(m), hand, gone };
 }

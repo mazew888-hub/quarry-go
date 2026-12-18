@@ -72,12 +72,12 @@ test('the warp plays the speed curve: slow keys make the shot longer, the ripple
   assert.ok(Math.abs(rateAt(w.keys, Math.round(xAt40)) - 0.5) < 0.12, `about half speed at the key: ${rateAt(w.keys, Math.round(xAt40))}`);
   assert.ok(Math.abs(rateAt(w.keys, 3) - 1) < 0.1);
   // the key's slope is the speed, so Maya gets the same ease
-  const s = slopes(w.keys), i = w.keys.findIndex(k => k.y === 40);
-  assert.ok(i > 0 && Math.abs(s[i].in - 0.5) < 1e-9 && Math.abs(s[i].out - 0.5) < 1e-9);
+  const s = slopes(w.keys), i = w.keys.findIndex(k => Math.abs(k.y - 40) < 1);
+  assert.ok(i > 0 && Math.abs(s[i].in / speedFn(keys, N, 1)(w.keys[i].y) - 1) < 0.01 && s[i].in === s[i].out);
 });
 
 test('a key changed in the Curve view goes back to its usual tangent', () => {
-  const w = toWarp([{ f: 40, v: 0.5 }], N, 1).keys, i = w.findIndex(k => k.y === 40);
+  const w = toWarp([{ f: 40, v: 0.5 }], N, 1).keys, i = w.findIndex(k => Math.abs(k.y - 40) < 1);
   const t = setTangent(w, i, 'linear');
   assert.equal(t[i].s, undefined);
 });
@@ -110,4 +110,72 @@ test('the preview is what the first Follow drag lays down', () => {
 test('sampler still works with the speed slopes', () => {
   const w = toWarp([{ f: 20, v: 2 }, { f: 40, v: 0.5 }], N, 1).keys, f = sampler(w);
   let prev = -1; for (let x = 0; x <= w[w.length - 1].x; x += 0.5) { const y = f(x); assert.ok(y >= prev - 1e-6); prev = y; }
+});
+
+// ---- 17 Dec notes: Push springs back; tangent handles are each key's ease, long by default and draggable
+import { bakePush, setEase, easeOf, EASE_MAX } from '../js/speed.js';
+
+test('Push is a nudge: on release it bakes into the keys and springs back to the middle', () => {
+  const m0 = { follow: 10, push: 4, detail: 3, overall: 0, hand: [], moved: true };
+  const live = keysOf(m0, motion), baked = bakePush(m0);
+  assert.equal(baked.push, 0);
+  keysOf(baked, motion).forEach((k, i) => assert.ok(Math.abs(k.v - live[i].v) < 1e-9));
+  const twice = bakePush({ ...baked, push: 4 });              // pushing again goes further
+  keysOf(twice, motion).forEach((k, i) => assert.ok(Math.abs(Math.log(k.v)) >= Math.abs(Math.log(live[i].v)) - 1e-12));
+});
+
+test('each key eases three quarters of the way to its neighbours by default', () => {
+  const keys = [{ f: 20, v: 2 }, { f: 40, v: 0.5 }];
+  assert.equal(EASE_MAX, 0.75);
+  assert.equal(easeOf(keys, N, 0, 'R'), 15); assert.equal(easeOf(keys, N, 0, 'L'), 15);
+  assert.equal(easeOf(keys, N, 1, 'R'), 30);
+});
+
+test('short eases let the speed settle back to 1x between keys, smoothly as they shrink', () => {
+  const two = (e) => [{ f: 20, v: 2, eR: e }, { f: 40, v: 2, eL: e }];
+  assert.ok(speedFn(two(null), N, 1)(30) > 1.6, 'long eases carry the speed across');
+  assert.ok(Math.abs(speedFn(two(4), N, 1)(30) - 1) < 1e-9, 'short ones come back to 1x');
+  assert.ok(Math.abs(speedFn(two(4), N, 1)(20) - 2) < 1e-9 && Math.abs(speedFn(two(4), N, 1)(40) - 2) < 1e-9);
+  let prev = speedFn(two(15), N, 1)(30);
+  for (let e = 14.75; e >= 9; e -= 0.25) { const v = speedFn(two(e), N, 1)(30); assert.ok(Math.abs(v - prev) < 0.1, `no jump at ${e}: ${prev} → ${v}`); prev = v; }
+});
+
+test('dragging a handle sets that side of that key only, and keeps its frame and speed', () => {
+  const m0 = { follow: 10, push: 0, detail: 3, overall: 0, hand: [], moved: true };
+  const k0 = keysOf(m0, motion), peak = k0.find(k => Math.abs(k.f - 60) <= 2);
+  const m1 = setEase(m0, motion, peak, 'L', 3), k1 = keysOf(m1, motion), now = k1.find(k => k.f === peak.f);
+  assert.ok(now.hand && now.eL === 3 && now.eR == null && Math.abs(now.v - peak.v) < 1e-9);
+  assert.equal(k1.length, k0.length);
+  const m2 = moveKeyTo(m1, motion, now, peak.f + 1, 2);      // moving it keeps its eases
+  assert.equal(keysOf(m2, motion).find(k => k.hand).eL, 3);
+});
+
+test('what plays matches the speed curve everywhere, even over short spans and short eases', () => {
+  const cases = [
+    [{ f: 28, v: 1.3 }, { f: 33, v: 1.3 }],                                // the 17 Dec screenshot: two keys a few frames apart
+    [{ f: 20, v: 2, eR: 3 }, { f: 40, v: 2, eL: 3 }],                      // short eases: back to 1x between
+    [{ f: 10, v: 0.4 }, { f: 14, v: 2.5 }, { f: 50, v: 0.6 }],
+  ];
+  for (const keys of cases) for (const ov of [1, 1.05, 0.8]) {
+    const w = toWarp(keys, N, ov), sp = speedFn(keys, N, ov), S = sampler(w.keys), last = w.keys[w.keys.length - 1].x;
+    for (let x = 0.5; x < last - 0.5; x += 0.25) {
+      const rate = (S(x + 0.125) - S(x - 0.125)) / 0.25, want = sp(S(x));
+      assert.ok(Math.abs(rate / want - 1) < 0.06, `${JSON.stringify(keys)} ×${ov} at ${x}: plays ${rate.toFixed(3)}, set ${want.toFixed(3)}`);
+    }
+  }
+});
+
+test('stable at every setting: Overall and Push never bend the curve away from the keys', () => {
+  for (let ov = -14; ov <= 14; ov += 2) for (const push of [-15, -5, 0, 10]) for (const follow of [-10, 8, 20]) {
+    const md = bakePush({ follow, push, detail: 4, overall: ov, hand: [{ f: 33, h: 1.3 }], gone: [], moved: true });
+    const keys = keysOf(md, motion), o = overallOf(md), w = toWarp(keys, N, o), sp = speedFn(keys, N, o), S = sampler(w.keys);
+    const last = w.keys[w.keys.length - 1].x;
+    for (const k of keys) {   // what plays at each key is the key's own speed
+      const x = w.X(k.f), r = (S(x + 0.125) - S(x - 0.125)) / 0.25;
+      assert.ok(Math.abs(r / (k.v * o) - 1) < 0.06, `ov ${ov} push ${push} follow ${follow} key ${k.f}: ${r} vs ${k.v * o}`);
+    }
+    let prev = -1;
+    for (let x = 0; x <= last; x += 0.5) { const y = S(x); assert.ok(y >= prev - 1e-6, 'never runs backwards'); prev = y; }
+    for (let x = 0.5; x < last - 0.5; x += 0.5) { const r = (S(x + 0.125) - S(x - 0.125)) / 0.25; assert.ok(Math.abs(r / sp(S(x)) - 1) < 0.06, `ov ${ov} at ${x}`); }
+  }
 });

@@ -857,3 +857,8 @@ body.xt-reveal #sort,body.xt-reveal #tabbar{z-index:45}
   #player #dock.rt.sv{padding-top:12px}
   #player #dock.rt.sv #wTabs{margin-right:30px}
 }
+.sf .trk{position:absolute;top:0;bottom:0;left:calc(var(--nl,56px) + 18px);right:58px;pointer-events:none}
+.sf .val{min-width:48px;text-align:right}
+.sf .trk .fill,.sf .trk .tick,.sf .trk .hd{z-index:auto}
+.sf .cv{left:calc(50% + 14px)}
+#more.dim{opacity:.35}

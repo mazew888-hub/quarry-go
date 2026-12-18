@@ -134,6 +134,7 @@ export function openPlayer(root, { media, review = null, name = 'clip', onChange
     $('fr').innerHTML = `<b>${pos + 1}</b> / ${seq.length}${retimed && (isPad() || mode === 'retime') ? ` · fr ${cur + 1}` : ''}`;
     if (!playing) markList();
     if (!$('wPanel').hidden) drawCurve();
+    $('more').classList.toggle('dim', moreEmpty());
     const got = media.loading ? frames.reduce((n, x) => n + (x ? 1 : 0), 0) : 0;
     // only what's worth a glance: the zoom when zoomed in, and loading while frames come in (no seconds or fps)
     // the zoom shows while you pinch, then gets out of the way (on iPad it stays)
@@ -331,7 +332,9 @@ export function openPlayer(root, { media, review = null, name = 'clip', onChange
   function openSheet(id) { $(id).style.display = 'flex'; showUi(true); }
   function closeSheets() { for (const v of document.querySelectorAll('.veil')) v.style.display = 'none'; poke(); }
   for (const v of document.querySelectorAll('.veil')) on(v, 'click', e => { if (e.target === v) closeSheets(); });
-  $('more').onclick = () => { stop(); renderNotes(); updateRetimeUi(); $('reset').hidden = Math.abs(zoom - 1) < .01 && !panX && !panY; openSheet('moreVeil'); };
+  // ••• holds Reset zoom; with nothing in it the button dims and a tap does nothing (no empty sheet)
+  function moreEmpty() { return Math.abs(zoom - 1) < .01 && !panX && !panY; }
+  $('more').onclick = () => { if (moreEmpty()) return; stop(); renderNotes(); updateRetimeUi(); $('reset').hidden = false; openSheet('moreVeil'); };
   $('expKey').onclick = () => { stop(); updateRetimeUi(); $('copyFrameSub').textContent = `Frame ${pos + 1}, ready to paste`; openSheet('expVeil'); };
   // a single frame as a picture: the frame on screen with its drawings, its number in the bottom-right corner
   const frameShot = () => {
