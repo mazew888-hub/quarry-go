@@ -203,10 +203,35 @@ class Store:
         items = []
         for p in self.kept():
             title = re.sub(r"\s+", " ", p.get("text") or "").strip()
-            items.append({"url": p["url"], "saved": p.get("decided") or "",
-                          "source": "Instagram" if str(p["id"]).startswith("ig:") else "X",
-                          "author": p.get("author") or "", "title": title[:120]})
+            item = {"url": p["url"], "saved": p.get("decided") or "",
+                    "source": "Instagram" if str(p["id"]).startswith("ig:") else "X",
+                    "author": p.get("author") or "", "title": title[:120]}
+            t = thumb_of(p.get("media"))
+            if t:
+                item["thumb"] = t
+            items.append(item)
         return {"quarrylinks": 1, "made": iso_now(), "from": "X likes app", "items": items}
+
+
+_PBS = re.compile(r"^https://pbs\.twimg\.com/(.+?)(?:\.(jpg|jpeg|png|webp))?(?:\?(.*))?$")
+
+
+def thumb_of(media):
+    """The post's first picture, or a video's still, as a small https copy (X's "small" size); None if no picture.
+    Instagram's addresses are signed, so they stay exactly as they came."""
+    for m in media or []:
+        if not isinstance(m, dict):
+            continue
+        u = m.get("url") if m.get("type", "photo") == "photo" else m.get("poster")
+        if not u or not str(u).startswith("https://"):
+            return None
+        g = _PBS.match(u)
+        if not g:
+            return u
+        path, ext, q = g.group(1), g.group(2), g.group(3) or ""
+        fmt = ext or dict(x.split("=", 1) for x in q.split("&") if "=" in x).get("format") or "jpg"
+        return f"https://pbs.twimg.com/{path}?format={'jpg' if fmt == 'jpeg' else fmt}&name=small"
+    return None
 
 
 _TID = re.compile(r"/status(?:es)?/(\d+)")

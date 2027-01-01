@@ -232,3 +232,31 @@ def test_instagram_already_in_quarry(tmp_path):
     s = core.Store(tmp_path / "data")
     s.add_post({"id": "ig:Cvid67890", "url": "https://www.instagram.com/p/Cvid67890/", "media": []})
     assert core.import_quarry(s, tmp_path / "library.sqlite3") == 1 and s.queue() == []
+
+
+# 2026-12-31, from desktop Quarry: each ready-list item carries "thumb", the small picture, so Quarry
+# needn't look every post up on X. Left out when there's no picture; the rest of the file unchanged.
+def test_ready_list_thumb(tmp_path):
+    s = core.Store(tmp_path)
+    s.add_post({**post(1), "url": "https://x.com/artist/status/1"})
+    s.add_post({**post(2), "url": "https://x.com/artist/status/2",
+                "media": [{"url": "https://video.twimg.com/ext_tw_video/2/pu/vid/720x720/a.mp4", "type": "video",
+                           "thumb": "https://pbs.twimg.com/ext_tw_video_thumb/2/pu/img/b.jpg"}]})
+    s.add_post({**post(3), "url": "https://x.com/artist/status/3", "media": []})
+    s.add_post({**post(4), "url": "https://x.com/artist/status/4",
+                "media": [{"url": "https://pbs.twimg.com/media/Gabc?format=png&name=orig", "type": "photo"},
+                          {"url": "https://pbs.twimg.com/media/Gdef.jpg", "type": "photo"}]})
+    s.add_post({"id": "ig:ABC", "url": "https://www.instagram.com/p/ABC/", "author": "", "author_name": "", "text": "",
+                "date": "", "media": [{"url": "https://scontent.cdninstagram.com/v/t51/x.jpg?stp=dst&_nc_sig=1", "type": "photo"}]})
+    s.apply("p", [{"n": i + 1, "op": "keep", "id": pid} for i, pid in enumerate(["1", "2", "3", "4", "ig:ABC"])])
+    rl = s.ready_list()
+    items = {i["url"]: i for i in rl["items"]}
+    assert rl["quarrylinks"] == 1
+    assert items["https://x.com/artist/status/1"]["thumb"] == "https://pbs.twimg.com/media/1?format=jpg&name=small"
+    assert items["https://x.com/artist/status/2"]["thumb"] == "https://pbs.twimg.com/ext_tw_video_thumb/2/pu/img/b?format=jpg&name=small"
+    assert "thumb" not in items["https://x.com/artist/status/3"]
+    assert items["https://x.com/artist/status/4"]["thumb"] == "https://pbs.twimg.com/media/Gabc?format=png&name=small"   # the first picture
+    assert items["https://www.instagram.com/p/ABC/"]["thumb"] == "https://scontent.cdninstagram.com/v/t51/x.jpg?stp=dst&_nc_sig=1"   # signed: as it is
+    for i in rl["items"]:
+        assert set(i) <= {"url", "saved", "source", "author", "title", "thumb"}
+        assert i.get("thumb", "https://").startswith("https://")
