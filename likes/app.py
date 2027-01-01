@@ -480,6 +480,16 @@ def tray(app):
     icon.run()
 
 
+def other_copy_answers():
+    """True if the X likes already on the port answers (so a new start just shows its window)."""
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/update", timeout=3) as r:
+            return r.status == 200
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def main():
     server = None
     for _ in range(40 if "--after-update" in sys.argv else 1):   # after an update the old one is still letting go
@@ -488,8 +498,16 @@ def main():
             break
         except OSError:
             time.sleep(0.5)
+    if server is None and not other_copy_answers():
+        # the port is held by a copy that doesn't answer (closing, or stuck): wait for it to let go and take over
+        for _ in range(30):
+            try:
+                server = ThreadingHTTPServer(("127.0.0.1", PORT), None)
+                break
+            except OSError:
+                time.sleep(0.5)
     if server is None:
-        open_window()   # already running: just show it
+        open_window()   # already running and answering: just show it
         return
     app = App()
     server.RequestHandlerClass = make_handler(app)

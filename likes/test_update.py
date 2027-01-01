@@ -132,3 +132,13 @@ def test_no_function_hides_a_module_it_uses():
             used = {n.value.id for n in ast.walk(fn) if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name)}
             clash = (local & mods & used) - {a.arg for a in fn.args.args}
             assert not clash, f"{f}: {fn.name}() has a local {clash} hiding the module"
+
+
+def test_a_copy_that_does_not_answer_is_not_trusted(monkeypatch):
+    """2026-12-31: build 14 found the port held by crashed build 13, opened its window there and quit: blank window."""
+    import socket
+    import app as A
+    s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(1)      # holds a port, never answers
+    monkeypatch.setattr(A, "PORT", s.getsockname()[1])
+    assert A.other_copy_answers() is False
+    s.close()
