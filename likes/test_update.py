@@ -65,3 +65,53 @@ def test_apply_writes_the_swap_script(tmp_path, monkeypatch):
     assert f'move /y "{tmp_path / "update" / "X likes.exe"}" "{exe}"' in bat
     assert f'start "" "{exe}" --after-update --no-window' in bat
     assert bat.index("tasklist") < bat.index("move /y") < bat.index("start ")   # waits, swaps, then starts
+
+
+# 2026-12-31: its own desktop launcher (and one in the Start menu), made the first time it runs from a place
+def test_shortcuts_once_per_place(tmp_path):
+    import update
+    made = []
+    run = lambda script: made.append(script) or True
+    exe = r"C:\Users\me\Downloads\X likes.exe"
+    assert update.make_shortcuts(tmp_path, exe, run=run) is True
+    assert len(made) == 1
+    s = made[0]
+    assert "GetFolderPath('Desktop')" in s and "Start Menu\\Programs" in s and "X likes.lnk" in s
+    assert "TargetPath = 'C:\\Users\\me\\Downloads\\X likes.exe'" in s
+    assert update.make_shortcuts(tmp_path, exe, run=run) is False          # already made for this place
+    assert len(made) == 1                                                  # (deleted by you? it stays deleted)
+    assert update.make_shortcuts(tmp_path, r"D:\Apps\X likes.exe", run=run) is True   # moved: made again
+    odd = r"C:\Users\o'brien\X likes.exe"
+    update.make_shortcuts(tmp_path, odd, run=run)
+    assert "TargetPath = 'C:\\Users\\o''brien\\X likes.exe'" in made[-1]   # quotes can't break the script
+    assert update.make_shortcuts(tmp_path / "new", exe, run=lambda s: False) is False   # a failed try is tried again next time
+    assert not (tmp_path / "new" / "shortcuts.json").exists()
+
+
+def test_icon_file(tmp_path):
+    import icon
+    out = tmp_path / "x.ico"
+    icon.write_ico(out)
+    assert out.read_bytes()[:4] == b"\x00\x00\x01\x00"                    # a Windows icon
+    assert icon.draw(64).size == (64, 64)
+
+
+def test_window_is_named_and_iconed_x_likes(tmp_path, monkeypatch):
+    """The window (and so the taskbar) shows X likes and its red X, not Quarry Go's name and icon."""
+    import threading, urllib.request
+    import app as A
+    from http.server import ThreadingHTTPServer
+    monkeypatch.setattr(A, "DATA", tmp_path)
+    class Fake:   # only what the handler touches for these pages
+        pass
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), A.make_handler(Fake()))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    page = urllib.request.urlopen(base + "/?desk=1").read().decode()
+    assert "<title>X likes</title>" in page and 'href="/xlikes-icon.png"' in page and "icons/icon-180.png" not in page
+    assert 'href="/xlikes.webmanifest"' in page and 'src="js/app.js"' in page or "js/app.js" in page
+    png = urllib.request.urlopen(base + "/xlikes-icon.png").read()
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    man = json.loads(urllib.request.urlopen(base + "/xlikes.webmanifest").read())
+    assert man["name"] == "X likes"
+    srv.shutdown()

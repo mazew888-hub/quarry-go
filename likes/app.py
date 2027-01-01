@@ -10,6 +10,7 @@ Run: X likes.exe (built by GitHub Actions), or `python app.py` with the quarry-g
 """
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -28,6 +29,7 @@ if len(sys.argv) > 1 and sys.argv[1] == "--gallery-dl":   # the fetch's child pr
     sys.exit(xfetch.run_gallery_dl(sys.argv[2:]))
 
 import core
+import icon
 import update
 import xfetch
 
@@ -303,6 +305,16 @@ def make_handler(app):
                                    "kept": len(app.store.kept())})
             if u.path in ("/settings", "/settings.html"):
                 return self._page(SETTINGS_HTML)
+            # its own name and icon for the window and the taskbar (not Quarry Go's)
+            if u.path in ("/", "/index.html"):
+                try:
+                    return self._page(window_page())
+                except OSError:
+                    return super().do_GET()
+            if u.path == "/xlikes-icon.png":
+                return self._bytes(icon.png(180), "image/png")
+            if u.path == "/xlikes.webmanifest":
+                return self._bytes(json.dumps(MANIFEST).encode(), "application/manifest+json")
             return super().do_GET()
 
         def do_POST(self):
@@ -335,6 +347,14 @@ def make_handler(app):
                 return self._json({"error": str(e)}, 500)
             self.send_error(404)
 
+        def _bytes(self, body, kind):
+            self.send_response(200)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            self.wfile.write(body)
+
         def _page(self, html):
             body = html.encode("utf-8")
             self.send_response(200)
@@ -345,7 +365,20 @@ def make_handler(app):
     return H
 
 
-SETTINGS_HTML = """<!doctype html><meta charset="utf-8"><title>X likes · Settings</title>
+MANIFEST = {"name": "X likes", "short_name": "X likes", "display": "standalone", "background_color": "#1c1e23",
+            "icons": [{"src": "/xlikes-icon.png", "sizes": "180x180", "type": "image/png"}]}
+
+
+def window_page():
+    """Quarry Go's page, named and iconed as X likes."""
+    h = (WEB / "index.html").read_text(encoding="utf-8")
+    h = h.replace("<title>Quarry Go</title>", "<title>X likes</title>")
+    h = re.sub(r'<link rel="manifest"[^>]*>', '<link rel="manifest" href="/xlikes.webmanifest">', h)
+    h = re.sub(r'<link rel="(apple-touch-icon|icon)"[^>]*>', '', h)
+    return h.replace("</title>", '</title>\n<link rel="icon" type="image/png" sizes="180x180" href="/xlikes-icon.png">', 1)
+
+
+SETTINGS_HTML = """<!doctype html><meta charset="utf-8"><title>X likes · Settings</title><link rel="icon" type="image/png" href="/xlikes-icon.png">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 body{margin:0;background:#1e2024;color:#e8e6e3;font:15px/1.45 system-ui,Segoe UI,sans-serif;display:grid;place-items:center;min-height:100vh}
@@ -409,16 +442,12 @@ def open_window(path="/?desk=1#/sort"):
 def tray(app):
     try:
         import pystray
-        from PIL import Image, ImageDraw
+        from PIL import Image, ImageDraw  # noqa: F401 (icon.draw needs it)
     except ImportError:
         log("no tray (pystray missing): running without an icon")
         while True:
             time.sleep(3600)
-    img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    d.rounded_rectangle((4, 4, 60, 60), 14, fill=(229, 72, 77, 255))
-    d.line((20, 20, 44, 44), fill="white", width=7)
-    d.line((44, 20, 20, 44), fill="white", width=7)
+    img = icon.draw(64)
 
     def latest(icon, _item):
         def run():
@@ -467,6 +496,8 @@ def main():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     threading.Thread(target=app.loop, daemon=True).start()
     log("started")
+    if os.name == "nt" and getattr(sys, "frozen", False):   # its own desktop and Start menu launchers
+        threading.Thread(target=lambda: update.make_shortcuts(DATA, sys.executable) and log("made the desktop and Start menu shortcuts"), daemon=True).start()
     if "--no-window" not in sys.argv:
         open_window("/settings" if app.ready() else "/?desk=1#/sort")
     if "--headless" in sys.argv:

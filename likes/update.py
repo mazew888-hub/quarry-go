@@ -177,3 +177,52 @@ def set_start_with_windows(on):
             except FileNotFoundError:
                 pass
     return True
+
+
+# ---------------------------------------------------------------------------- its own launchers
+SHORTCUT = "X likes.lnk"
+
+
+def _powershell(script):
+    """Runs a PowerShell script hidden. True if it worked."""
+    import base64
+    import subprocess
+    enc = base64.b64encode(script.encode("utf-16-le")).decode()
+    try:
+        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", enc], capture_output=True,
+                           timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return r.returncode == 0
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def make_shortcuts(data_dir, exe, run=_powershell):
+    """A desktop shortcut and a Start menu one, made the first time the program runs from a given place (again if
+    it moves). One you delete stays deleted. True if they were made now."""
+    data_dir = Path(data_dir)
+    rec = data_dir / "shortcuts.json"
+    try:
+        if json.loads(rec.read_text(encoding="utf-8")).get("exe") == exe:
+            return False
+    except (OSError, ValueError):
+        pass
+    q = lambda t: "'" + str(t).replace("'", "''") + "'"
+    folder = str(Path(exe).parent) if "\\" not in exe else exe.rsplit("\\", 1)[0]
+    script = "\n".join([
+        "$s = New-Object -ComObject WScript.Shell",
+        "$dirs = @([Environment]::GetFolderPath('Desktop'), (Join-Path $env:APPDATA 'Microsoft\\Windows\\Start Menu\\Programs'))",
+        "foreach ($d in $dirs) {",
+        f"  $l = $s.CreateShortcut((Join-Path $d '{SHORTCUT}'))",
+        f"  $l.TargetPath = {q(exe)}",
+        f"  $l.WorkingDirectory = {q(folder)}",
+        f"  $l.IconLocation = {q(exe + ',0')}",
+        "  $l.Description = 'X likes: sort your X and Instagram likes for Quarry'",
+        "  $l.Save()",
+        "}",
+    ])
+    if not run(script):
+        return False
+    data_dir.mkdir(parents=True, exist_ok=True)
+    rec.write_text(json.dumps({"exe": exe}), encoding="utf-8")
+    return True
+

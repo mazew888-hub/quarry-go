@@ -32,9 +32,11 @@ jobs:
           echo "{\"build\": ${{ github.run_number }}, \"sha\": \"${GITHUB_SHA::7}\"}" > build/build.json
           cp build/build.json build/x-likes-version.json
           cat build/build.json
+      - name: Icon
+        run: python likes/icon.py build/xlikes.ico
       - name: Build
         run: >
-          pyinstaller --onefile --noconsole --name "X likes" --paths likes
+          pyinstaller --onefile --noconsole --name "X likes" --paths likes --icon build/xlikes.ico
           --add-data "build/web;web" --add-data "build/build.json;." --collect-submodules gallery_dl
           --hidden-import pystray._win32 --hidden-import truststore likes/app.py
       - name: Smoke test
