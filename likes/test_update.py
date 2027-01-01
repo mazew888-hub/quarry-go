@@ -115,3 +115,20 @@ def test_window_is_named_and_iconed_x_likes(tmp_path, monkeypatch):
     man = json.loads(urllib.request.urlopen(base + "/xlikes.webmanifest").read())
     assert man["name"] == "X likes"
     srv.shutdown()
+
+
+def test_no_function_hides_a_module_it_uses():
+    """Build 13 crashed on start: tray() had a local `icon` hiding the icon module (UnboundLocalError)."""
+    import ast
+    for f in ("app.py", "core.py", "update.py", "xfetch.py", "icon.py"):
+        tree = ast.parse((Path(__file__).parent / f).read_text(encoding="utf-8"))
+        mods = {a.asname or a.name for n in tree.body if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
+        for fn in ast.walk(tree):
+            if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            local = {t.id for n in ast.walk(fn) if isinstance(n, (ast.Assign, ast.AnnAssign, ast.AugAssign))
+                     for t in (n.targets if isinstance(n, ast.Assign) else [n.target]) if isinstance(t, ast.Name)}
+            local |= {a.arg for a in fn.args.args + fn.args.kwonlyargs}
+            used = {n.value.id for n in ast.walk(fn) if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name)}
+            clash = (local & mods & used) - {a.arg for a in fn.args.args}
+            assert not clash, f"{f}: {fn.name}() has a local {clash} hiding the module"

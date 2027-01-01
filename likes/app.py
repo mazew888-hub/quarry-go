@@ -29,7 +29,7 @@ if len(sys.argv) > 1 and sys.argv[1] == "--gallery-dl":   # the fetch's child pr
     sys.exit(xfetch.run_gallery_dl(sys.argv[2:]))
 
 import core
-import icon
+import icon as art  # the red X (not `icon`: the tray has a local of that name)
 import update
 import xfetch
 
@@ -312,7 +312,7 @@ def make_handler(app):
                 except OSError:
                     return super().do_GET()
             if u.path == "/xlikes-icon.png":
-                return self._bytes(icon.png(180), "image/png")
+                return self._bytes(art.png(180), "image/png")
             if u.path == "/xlikes.webmanifest":
                 return self._bytes(json.dumps(MANIFEST).encode(), "application/manifest+json")
             return super().do_GET()
@@ -447,7 +447,7 @@ def tray(app):
         log("no tray (pystray missing): running without an icon")
         while True:
             time.sleep(3600)
-    img = icon.draw(64)
+    img = art.draw(64)
 
     def latest(icon, _item):
         def run():
