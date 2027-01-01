@@ -18,6 +18,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import tempfile
 import time
 from datetime import datetime, timezone
@@ -34,6 +35,18 @@ KNOWN_RUN_STOP = 40      # a fetch stops after this many posts in a row it had a
 
 def iso_now():
     return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+
+
+_last_stamp = [""]
+
+
+def stamp_now():
+    """When a choice was made, finer than a second and always later than the one before."""
+    t = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    if t <= _last_stamp[0]:
+        t = _last_stamp[0][:-1] + "1Z"
+    _last_stamp[0] = t
+    return t
 
 
 def _dumps(obj):
@@ -78,20 +91,107 @@ def phone_media(entries):
     return out
 
 
+BACKUP_DAYS = 14      # one copy of your sorting a day, the last two weeks (backups/)
+READ_WAIT = 0.5       # seconds between tries when Windows is holding the file (a virus scan, say)
+
+
+class StateUnreadable(Exception):
+    """Your sorting file is there but can't be read, and there's no backup: stop rather than start over it."""
+
+
+def today():
+    return datetime.now().strftime("%Y-%m-%d")
+
+
+def _read_state(path):
+    return json.loads(Path(path).read_text(encoding="utf-8-sig"))
+
+
 class Store:
     def __init__(self, data_dir):
         self.dir = Path(data_dir)
         self.dir.mkdir(parents=True, exist_ok=True)
         self.path = self.dir / "state.json"
-        s = read_json(self.path) or {}
+        self.restored_from = None
+        s = self._load()
         self.posts = s.get("posts") or {}
         self.applied = s.get("applied") or {}
         self.x_checked = s.get("x_checked")
         self._seq = s.get("seq") or 0
         self.meta = s.get("meta") or {}       # walked: when every like was first gone through; cursor: where a cut-short walk got to
+        self._loaded = {k: self._stamp(p) for k, p in self.posts.items()}
         self.begin_look()
+        if self.posts:
+            self._backup()
+
+    # ------------------------------------------------------------------ your sorting, kept safe
+    def _load(self):
+        """Never starts empty over a sorting file that's there: waits while Windows holds it, then falls back
+        to the newest backup, and if there's none, stops (StateUnreadable) and leaves the file alone."""
+        if not self.path.exists():
+            return {}
+        for _ in range(20):
+            try:
+                s = _read_state(self.path)
+                if isinstance(s, dict):
+                    return s
+                break
+            except PermissionError:
+                time.sleep(READ_WAIT)
+            except (OSError, ValueError):
+                break
+        for b in sorted((self.dir / "backups").glob("state-*.json"), reverse=True):
+            try:
+                s = _read_state(b)
+                if isinstance(s, dict) and s.get("posts"):
+                    shutil.copyfile(self.path, self.dir / f"state-unreadable-{int(time.time())}.json")
+                    self.restored_from = b.name
+                    return s
+            except (OSError, ValueError):
+                continue
+        raise StateUnreadable(f"Couldn't read {self.path} and there's no backup to use")
+
+    def _backup(self):
+        """Today's copy (the first start each day), keeping the last BACKUP_DAYS."""
+        d = self.dir / "backups"
+        d.mkdir(exist_ok=True)
+        f = d / f"state-{today()}.json"
+        if not f.exists():
+            try:
+                shutil.copyfile(self.path, f)
+            except OSError:
+                pass
+        for old in sorted(d.glob("state-*.json"))[:-BACKUP_DAYS]:
+            try:
+                old.unlink()
+            except OSError:
+                pass
+
+    @staticmethod
+    def _stamp(p):
+        return p.get("touched") or p.get("decided") or ""
 
     def save(self):
+        """Merged with what's on disk first: choices another copy of the app made since this one loaded win
+        over this copy's older view, so two copies can never undo each other's sorting."""
+        disk = None
+        try:
+            disk = _read_state(self.path) if self.path.exists() else None
+        except (OSError, ValueError):
+            disk = None
+        if isinstance(disk, dict):
+            for k, dp in (disk.get("posts") or {}).items():
+                mine = self.posts.get(k)
+                if mine is None or (self._stamp(dp) > self._stamp(mine) and self._stamp(dp) != self._loaded.get(k)):
+                    self.posts[k] = dp
+            for ph, a in (disk.get("applied") or {}).items():
+                if int((a or {}).get("last") or 0) > int((self.applied.get(ph) or {}).get("last") or 0):
+                    self.applied[ph] = a
+            self._seq = max(self._seq, int(disk.get("seq") or 0))
+            for k in ("walked", "cursor"):
+                if (disk.get("meta") or {}).get(k) and not self.meta.get(k):
+                    self.meta[k] = disk["meta"][k]
+        self._loaded = {k: self._stamp(p) for k, p in self.posts.items()}
         write_text(self.path, _dumps({"version": VERSION, "posts": self.posts, "applied": self.applied,
                                       "x_checked": self.x_checked, "seq": self._seq, "meta": self.meta}))
 
@@ -182,6 +282,7 @@ class Store:
             p["status"], p["decided"] = "skipped", iso_now()
         elif op == "undo":
             p["status"], p["decided"] = "new", None
+        p["touched"] = stamp_now()
         return None
 
     # ------------------------------------------------------------------ files out

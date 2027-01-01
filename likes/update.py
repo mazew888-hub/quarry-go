@@ -45,6 +45,15 @@ def this_build():
         return 0
 
 
+def clean_env():
+    """The environment for starting a fresh copy of the program. The running one carries settings that point at its
+    own unpacked files, which are deleted as it closes; a new build handed them would look for files that are
+    gone and quietly fail to start (why Restart to update did nothing). This tells it to unpack its own."""
+    env = {k: v for k, v in os.environ.items() if not (k.startswith("_PYI") or k == "_MEIPASS2")}
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    return env
+
+
 class Updater:
     def __init__(self, data_dir, log=print, fetch=None):
         self.dir = Path(data_dir) / "update"
@@ -67,6 +76,12 @@ class Updater:
         return {"build": self.build, "latest": self.latest, "state": self.state, "error": self.error,
                 "can_update": self.frozen}
 
+    def pending_build(self):
+        try:
+            return int(json.loads((self.dir / "build.json").read_text()).get("build") or 0)
+        except (OSError, ValueError):
+            return 0
+
     def pending(self):
         p = self.dir / "X likes.exe"
         meta = self.dir / "build.json"
@@ -87,7 +102,7 @@ class Updater:
             if self.latest <= self.build:
                 self.state = "current"
                 return self.state
-            if self.pending():
+            if self.pending() and self.pending_build() == self.latest:   # an older download waiting? get the newest
                 self.state = "ready"
                 return self.state
             self.state = "downloading"
@@ -126,6 +141,7 @@ class Updater:
             for p in pids)
         script = (
             "@echo off\r\n"
+            f'echo %date% %time% waiting for X likes to close >>"{log}"\r\n'
             f"{waits}\r\n"
             "set n=0\r\n"
             ":move\r\n"
@@ -136,6 +152,7 @@ class Updater:
             "ping -n 2 127.0.0.1 >nul\r\n"
             "goto move\r\n"
             ":moved\r\n"
+            f'echo %date% %time% starting build {self.latest} >>"{log}"\r\n'
             f'start "" "{exe}" --after-update {" ".join(args)}\r\n'
             f'del "{self.dir / "build.json"}" >nul 2>&1\r\n'
             '(goto) 2>nul & del "%~f0"\r\n')
@@ -143,7 +160,7 @@ class Updater:
         bat.write_text(script, encoding="mbcs" if os.name == "nt" else "utf-8")
         DETACHED = 0x00000008
         subprocess.Popen(["cmd", "/c", str(bat)], creationflags=NO_WINDOW | DETACHED, close_fds=True,
-                         cwd=str(self.dir))
+                         cwd=str(self.dir), env=clean_env())
         self.log(f"update: closing so build {self.latest} can take over")
         return True
 

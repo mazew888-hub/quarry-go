@@ -142,3 +142,35 @@ def test_a_copy_that_does_not_answer_is_not_trusted(monkeypatch):
     monkeypatch.setattr(A, "PORT", s.getsockname()[1])
     assert A.other_copy_answers() is False
     s.close()
+
+
+# 2026-12-31: "the big red button hasn't worked in a while"
+def test_a_stale_download_is_replaced_by_the_newest(tmp_path, monkeypatch):
+    u = update.Updater(tmp_path, log=lambda *a: None); u.build = 12
+    d = tmp_path / "update"; d.mkdir(parents=True, exist_ok=True)
+    u.dir = d
+    (d / "X likes.exe").write_bytes(b"MZ" + b"0" * 2_000_000); (d / "build.json").write_text('{"build": 13}')
+    fetched = []
+    def fetch(url, timeout=30):
+        fetched.append(url)
+        return b'{"build": 15, "sha": "abc"}' if "version" in url else b"MZ" + b"1" * 2_000_000
+    monkeypatch.setattr(u, "_fetch", fetch)
+    assert u.check() == "ready"
+    assert json.loads((d / "build.json").read_text())["build"] == 15          # not the old 13
+    assert any("version" not in f for f in fetched)
+
+
+def test_the_restart_starts_the_new_build_with_a_clean_slate(tmp_path, monkeypatch):
+    u = update.Updater(tmp_path, log=lambda *a: None); u.build = 14
+    u.dir = tmp_path / "update"; u.dir.mkdir(parents=True, exist_ok=True)
+    (u.dir / "X likes.exe").write_bytes(b"MZ"); (u.dir / "build.json").write_text('{"build": 15}')
+    monkeypatch.setattr(u, "frozen", True)
+    monkeypatch.setenv("_PYI_ARCHIVE_FILE", r"C:\Users\me\X likes.exe"); monkeypatch.setenv("_MEIPASS2", r"C:\Temp\_MEI1")
+    monkeypatch.setenv("_PYI_PARENT_PROCESS_LEVEL", "1")
+    seen = {}
+    monkeypatch.setattr(update.subprocess, "Popen", lambda cmd, **k: seen.update(cmd=cmd, **k))
+    assert u.apply() is True
+    env = seen["env"]
+    assert env.get("PYINSTALLER_RESET_ENVIRONMENT") == "1"       # the new build unpacks its own files
+    assert not any(k.startswith("_PYI") or k == "_MEIPASS2" for k in env)
+    assert "PATH" in env or "Path" in env or len(env) > 1

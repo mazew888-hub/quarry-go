@@ -260,3 +260,71 @@ def test_ready_list_thumb(tmp_path):
     for i in rl["items"]:
         assert set(i) <= {"url", "saved", "source", "author", "title", "thumb"}
         assert i.get("thumb", "https://").startswith("https://")
+
+
+# 2026-12-31: sorting came back unsorted after restarts. Nothing may ever start empty over your sorting.
+def _sorted_store(tmp_path):
+    s = core.Store(tmp_path)
+    for i in (1, 2, 3):
+        s.add_post(post(i))
+    s.apply("p", [{"n": 1, "op": "keep", "id": "1"}, {"n": 2, "op": "skip", "id": "2"}])
+    s.save()
+    return s
+
+
+def test_an_unreadable_sorting_file_is_never_started_over(tmp_path, monkeypatch):
+    _sorted_store(tmp_path)
+    good = (tmp_path / "state.json").read_text(encoding="utf-8")
+    real = core.read_json
+    tries = {"n": 0}
+    def locked(p):   # Windows: a virus scan holding the file for a moment after the download
+        if str(p).endswith("state.json") and tries["n"] < 3:
+            tries["n"] += 1
+            raise PermissionError("in use")
+        return real(p)
+    monkeypatch.setattr(core, "_read_state", locked)
+    monkeypatch.setattr(core, "READ_WAIT", 0.01)
+    s = core.Store(tmp_path)
+    assert s.posts["1"]["status"] == "kept" and s.posts["2"]["status"] == "skipped"   # waited, then read it
+
+
+def test_a_broken_sorting_file_comes_back_from_the_backup(tmp_path):
+    _sorted_store(tmp_path)
+    core.Store(tmp_path)                                       # a start: makes today's backup
+    assert list((tmp_path / "backups").glob("state-*.json"))
+    (tmp_path / "state.json").write_text('{"posts": {"1": ', encoding="utf-8")   # broken
+    s = core.Store(tmp_path)
+    assert s.posts["1"]["status"] == "kept" and s.restored_from
+
+
+def test_with_no_backup_it_stops_rather_than_wipes(tmp_path):
+    (tmp_path / "state.json").write_text('{"posts": {"1": ', encoding="utf-8")
+    try:
+        core.Store(tmp_path)
+        assert False, "should have stopped"
+    except core.StateUnreadable:
+        pass
+    assert (tmp_path / "state.json").read_text(encoding="utf-8") == '{"posts": {"1": '   # left as it was
+
+
+def test_backups_one_a_day_for_two_weeks(tmp_path):
+    _sorted_store(tmp_path)
+    b = tmp_path / "backups"; b.mkdir(exist_ok=True)
+    for d in range(1, 20):
+        (b / f"state-2026-11-{d:02d}.json").write_text("{}", encoding="utf-8")
+    core.Store(tmp_path)
+    names = sorted(x.name for x in b.glob("state-*.json"))
+    assert len(names) == core.BACKUP_DAYS and names[-1] == f"state-{core.today()}.json"
+
+
+def test_a_second_copy_can_never_undo_sorting(tmp_path):
+    a = _sorted_store(tmp_path)
+    b = core.Store(tmp_path)                                   # a second copy, loaded now
+    a.apply("p", [{"n": 3, "op": "keep", "id": "3"}]); a.save()
+    b.save()                                                    # its older copy doesn't win
+    assert core.Store(tmp_path).posts["3"]["status"] == "kept"
+    a.apply("p", [{"n": 4, "op": "undo", "id": "1"}]); a.save()   # an Undo is a change too
+    b.save()
+    s = core.Store(tmp_path)
+    assert s.posts["1"]["status"] == "new" and s.posts["3"]["status"] == "kept"
+    assert s.applied["p"]["last"] == 4

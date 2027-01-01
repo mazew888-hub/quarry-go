@@ -87,6 +87,11 @@ class App:
             core.write_text(self.cfg_path, json.dumps(cfg, indent=1))
         self.cfg = {**DEFAULTS, **cfg}
         self.store = core.Store(DATA)
+        st = self.store
+        n = {k: sum(1 for p in st.posts.values() if p["status"] == k) for k in ("kept", "skipped", "done", "new")}
+        log(f"your sorting: {n['kept']} kept, {n['skipped']} skipped, {n['done']} already in Quarry, {n['new']} to sort")
+        if st.restored_from:
+            log(f"state.json couldn't be read: brought your sorting back from backups/{st.restored_from}")
         self.lock = threading.RLock()
         self.fetching = threading.Lock()
         self.last_auto = (core.read_json(DATA / "auto.json") or {}).get("day")
@@ -323,8 +328,14 @@ def make_handler(app):
                 if u.path == "/api/actions":
                     b = self._body()
                     with app.lock:
-                        app.store.apply(str(b.get("phone") or ""), [a for a in b.get("actions") or [] if isinstance(a, dict)])
+                        acts = [a for a in b.get("actions") or [] if isinstance(a, dict)]
+                        done = app.store.apply(str(b.get("phone") or ""), acts)
                         pf = app.publish()
+                    if done:
+                        ops = [a.get("op") for a in acts]
+                        log(f"sorted at the desk: {ops.count('keep')} kept, {ops.count('skip')} skipped, {ops.count('undo')} undone ({pf.get('left', '?')} left)")
+                    elif acts:
+                        log(f"desk sent {len(acts)} choices already carried out (numbers up to {max(int(a.get('n') or 0) for a in acts)})")
                     return self._json(pf)
                 if u.path == "/api/fetch":
                     missing = app.ready(optional=False)
@@ -509,7 +520,18 @@ def main():
     if server is None:
         open_window()   # already running and answering: just show it
         return
-    app = App()
+    try:
+        app = App()
+    except core.StateUnreadable as e:
+        log(f"stopped: {e}")
+        msg = ("X likes couldn't read your sorting file, and there's no backup to use, so it stopped instead of "
+               "starting over it.\n\nYour file is untouched:\n" + str(DATA / "state.json") + "\n\nSend this to Claude.")
+        if os.name == "nt":
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None, msg, "X likes", 0x10)
+        else:
+            print(msg)
+        return
     server.RequestHandlerClass = make_handler(app)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     threading.Thread(target=app.loop, daemon=True).start()
